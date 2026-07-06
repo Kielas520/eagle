@@ -303,7 +303,8 @@ LocateAnything 在单张 H100 上可达 **12.7 BPS**（Boxes Per Second），约
 | Kinect 录制成片 | [SCRIPTS.md § record + detect_video](Embodied/document/SCRIPTS.md) |
 | 实时预览跟框 | [SCRIPTS.md § detect_kinect_live](Embodied/document/SCRIPTS.md) |
 | 部署远程 VLM 服务 | [SERVER_DEPLOY.md](Embodied/document/SERVER_DEPLOY.md) |
-| ROS2 部署与 RViz | [ROS_DEPLOY.md](Embodied/document/ROS_DEPLOY.md) |
+| ROS2 部署与 RViz（Ubuntu 22.04 + Humble） | [ROS_DEPLOY.md](Embodied/document/ROS_DEPLOY.md) |
+| 环境检查 | `bash ~/eagle/ros_ws/scripts/check_env.sh` |
 | 了解系统架构 | [ARCHITECTURE.md](Embodied/document/ARCHITECTURE.md) |
 | 排查报错 | [DEV_NOTES.md](Embodied/document/DEV_NOTES.md) |
 | 微调 LocateAnything | [TRAINING.md](Embodied/document/TRAINING.md) |

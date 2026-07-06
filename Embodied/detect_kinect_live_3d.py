@@ -6,14 +6,14 @@
     cd /home/bbncf305/eagle/Embodied
     python detect_kinect_live_3d.py
 
-ROS2 + RViz（参考 Magpie）：
+ROS2 + RViz（Ubuntu 22.04 + Humble）：
     # 终端 1：RViz 可视化
-    source /opt/ros/humble/setup.bash
-    source ~/eagle/ros_ws/install/setup.bash
+    source ~/eagle/ros_ws/setup_eagle_ros.sh
     ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
 
     # 终端 2：感知节点（发布 /eagle/object_pose 等）
     conda activate locateanything
+    source ~/eagle/ros_ws/setup_eagle_ros.sh
     cd ~/eagle/Embodied
     python detect_kinect_live_3d.py --ros
 
