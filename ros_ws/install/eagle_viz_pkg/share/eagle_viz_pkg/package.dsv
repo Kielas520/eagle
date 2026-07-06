@@ -1,9 +1,0 @@
-source;share/eagle_viz_pkg/hook/pythonpath.ps1
-source;share/eagle_viz_pkg/hook/pythonpath.dsv
-source;share/eagle_viz_pkg/hook/pythonpath.sh
-source;share/eagle_viz_pkg/hook/ament_prefix_path.ps1
-source;share/eagle_viz_pkg/hook/ament_prefix_path.dsv
-source;share/eagle_viz_pkg/hook/ament_prefix_path.sh
-source;../../build/eagle_viz_pkg/share/eagle_viz_pkg/hook/pythonpath_develop.ps1
-source;../../build/eagle_viz_pkg/share/eagle_viz_pkg/hook/pythonpath_develop.dsv
-source;../../build/eagle_viz_pkg/share/eagle_viz_pkg/hook/pythonpath_develop.sh

@@ -1,1 +1,0 @@
-/home/bbncf305/eagle/ros_ws/src/eagle_interfaces/msg/ObjectPose.msg

@@ -1,1 +1,0 @@
-/home/bbncf305/eagle/ros_ws/build/eagle_interfaces/rosidl_generator_py/eagle_interfaces/msg/__init__.py
