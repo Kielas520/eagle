@@ -23,7 +23,7 @@ setup(
     entry_points={
         "console_scripts": [
             "object_pose_marker_node = eagle_viz_pkg.object_pose_marker_node:main",
-            "camera_static_tf_node = eagle_viz_pkg.camera_static_tf_node:main",
+            "world_frame_node = eagle_viz_pkg.world_frame_node:main",
         ],
     },
 )

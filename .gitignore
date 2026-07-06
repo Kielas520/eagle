@@ -7,3 +7,16 @@ Eagle2_5/streamlit_demo/gallery/
 Eagle2_5/streamlit_demo/static/SimHei.ttf
 Embodied/assets/
 Embodied/LocateAnything.pdf
+
+# Python 编译产物
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+*.so
+
+# ROS2 colcon 工作空间（本地编译，不提交）
+ros_ws/build/
+ros_ws/install/
+ros_ws/log/

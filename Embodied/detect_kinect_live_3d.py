@@ -17,7 +17,8 @@ ROS2 + RViz（Ubuntu 22.04 + Humble）：
     cd ~/eagle/Embodied
     python detect_kinect_live_3d.py --ros
 
-输出坐标为彩色相机坐标系（米）：+X 右、+Y 下、+Z 前（camera_color_optical_frame）。
+输出坐标为相机光学系（米）：+X 右、+Y 下、+Z 前（camera_color_optical_frame）。
+RViz 中 world 坐标系原点在地面（相机下方 0.9m），由 viz 节点自动转换显示。
 """
 
 # =============================================================================
@@ -277,7 +278,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--ros-frame",
         default="camera_color_optical_frame",
-        help="3D 位姿与 TF 的 frame_id（默认 camera_color_optical_frame）",
+        help="3D 位姿 frame_id（默认 camera_color_optical_frame）",
     )
     return parser.parse_args()
 

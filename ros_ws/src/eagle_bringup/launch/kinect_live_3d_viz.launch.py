@@ -1,4 +1,5 @@
-"""Kinect Live 3D + RViz 可视化 launch（参考 Magpie bringup）。"""
+#!/usr/bin/env python3
+"""Kinect Live 3D + RViz 可视化 launch（world 坐标系，地面 z=0）。"""
 
 import os
 
@@ -18,18 +19,14 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("use_rviz", default_value="true", description="是否启动 RViz2"),
-        DeclareLaunchArgument("fixed_frame", default_value="camera_color_optical_frame",
-                              description="RViz Fixed Frame"),
 
+        # camera_height_m 等参数统一从 object_pose_marker.yaml 读取
         Node(
             package="eagle_viz_pkg",
-            executable="camera_static_tf_node",
-            name="eagle_camera_static_tf",
+            executable="world_frame_node",
+            name="eagle_world_frame",
             output="screen",
-            parameters=[{
-                "parent_frame": "camera_link",
-                "child_frame": "camera_color_optical_frame",
-            }],
+            parameters=[marker_config],
         ),
         Node(
             package="eagle_viz_pkg",
