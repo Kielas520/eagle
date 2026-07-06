@@ -1,0 +1,9 @@
+# 上游 LFS 资源，本地不提交
+Eagle/assets/
+Eagle/Eagle.pdf
+Eagle2_5/assets/
+Eagle2_5/*.pdf
+Eagle2_5/streamlit_demo/gallery/
+Eagle2_5/streamlit_demo/static/SimHei.ttf
+Embodied/assets/
+Embodied/LocateAnything.pdf

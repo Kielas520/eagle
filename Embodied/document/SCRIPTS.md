@@ -1,0 +1,302 @@
+# 脚本启动指南
+
+本目录下的 Kinect + LocateAnything 推理脚本说明。工作目录均为 `Embodied/`。
+
+## 环境准备
+
+```bash
+conda activate locateanything
+cd /home/bbncf305/eagle/Embodied
+```
+
+| 依赖 | 说明 |
+|------|------|
+| conda 环境 | `locateanything`（Python 3.10，PyTorch 2.6+cu124） |
+| 模型 | `/home/bbncf305/models/LocateAnything-3B` |
+| Kinect | Azure Kinect DK，序列号 `000030413612`，USB 3.0 + 电源 |
+| flash-attn | 已源码编译安装（2.7.4.post1）；详见 [DEV_NOTES.md](DEV_NOTES.md) |
+| OSTrack | 已配置于 `locateanything`；`conda activate` 后自动加载环境变量 |
+| 实时追踪 | `ostrack_tracker_manager.py`（Magpie OSTrack 封装） |
+| 2D 前馈 | `bbox_kalman.py`（可选，预览框打提前量） |
+
+**日常运行 `detect_kinect_live.py` / `detect_video.py` 无需设置 `PYTHONPATH`。**
+
+可选：启用 `la_flash` 批量推理时：
+
+```bash
+export PYTHONPATH=/home/bbncf305/models/LocateAnything-3B:$PYTHONPATH
+```
+
+---
+
+## 推荐工作流
+
+```
+Kinect 录制 → 离线检测（效果最接近官方 Demo）
+     │                    │
+record_kinect.py    detect_video.py
+     │                    │
+     └──── MP4 ───────────┘
+
+实时预览（三层：VLM + 追踪 + 卡尔曼前馈）
+detect_kinect_live.py
+     VLM (~300ms) → OSTrack (~7ms/帧) → Kalman 前馈（可选）
+```
+
+离线链路输出时间轴可重采样，推理慢不影响成片 fps。  
+实时链路 VLM 仍是瓶颈；**OSTrack** 负责中间帧跟框，**卡尔曼** 负责显示层打提前量（仅影响预览，不改检测逻辑）。
+
+---
+
+## 脚本一览
+
+| 脚本 | 用途 | 参数方式 |
+|------|------|----------|
+| `detect_by_text.py` | 单张图片 + 文字 → 检测框 | 命令行 |
+| `detect_video.py` | MP4 离线逐帧/隔帧检测 → 带框视频 | 命令行 |
+| `record_kinect.py` | Kinect 彩色流录制 MP4 | 文件顶部配置 |
+| `detect_kinect_live.py` | Kinect 实时取流 + VLM + 追踪 + 预览 | 文件顶部配置 |
+| `ostrack_tracker_manager.py` | OSTrack 追踪器封装（被 live 脚本引用） | 库 |
+| `bbox_kalman.py` | 2D 框卡尔曼前馈（被 live 脚本引用） | 库 |
+| `locateanything_worker.py` | Worker API 示例（含 batch 模式） | 直接运行看 demo |
+
+---
+
+## detect_by_text.py — 单图检测
+
+无需相机，快速验证模型与查询词。
+
+```bash
+python detect_by_text.py \
+  --image /path/to/image.jpg \
+  --text "鼠标" \
+  --mode phrase \
+  --output result.jpg \
+  --json result.json
+```
+
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `--image` | 模型自带示例图 | 输入图片路径 |
+| `--text` | `person` | 自然语言查询或类别名 |
+| `--mode` | `phrase` | `phrase`：自然语言；`category`：逗号分隔类别 |
+| `--model` | `LocateAnything-3B` 路径 | 模型目录 |
+| `--output` | `<stem>_detected.jpg` | 可视化输出 |
+| `--json` | 无 | 框坐标 JSON |
+
+---
+
+## detect_video.py — 离线视频检测
+
+**推荐用于 Kinect 成片处理**，效果接近官方 Demo。
+
+```bash
+# 基本用法
+python detect_video.py \
+  --video examples/kinect_20250630_120000.mp4 \
+  --text "鼠标" \
+  --mode phrase \
+  --infer-every 3 \
+  --verbose-model
+
+# 指定输出
+python detect_video.py \
+  --video examples/shubiao.mp4 \
+  --text mouse \
+  --output examples/shubiao_out.mp4 \
+  --json examples/shubiao_detected.jsonl
+```
+
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `--video` | `examples/shubiao.mp4` | 输入 MP4 |
+| `--text` | `mouse` | 检测目标描述 |
+| `--mode` | `phrase` | `phrase` / `category` |
+| `--infer-every` | `3` | 每 N 帧推理一次，中间帧复用上一帧框 |
+| `--max-frames` | `0` | 最多处理帧数，0=全部 |
+| `--start-frame` | `0` | 跳过前 N 帧 |
+| `--verbose-model` | 关 | 打印模型内部 `Statistic Info` |
+| `--output` | `<stem>_detected.mp4` | 输出视频（优先 ffmpeg H.264） |
+
+终端日志示例：
+
+```
+[infer 1] frame 0: 1 box(es), 0 point(s), 312 ms
+[infer 2] frame 3: 1 box(es), 0 point(s), 298 ms
+```
+
+---
+
+## record_kinect.py — Kinect 录制
+
+修改文件顶部 **用户配置** 后直接运行：
+
+```bash
+python record_kinect.py
+```
+
+常用配置项：
+
+| 变量 | 示例 | 说明 |
+|------|------|------|
+| `KINECT_SERIAL` | `"000030413612"` | 相机序列号 |
+| `DEVICE_ID` | `-1` | `-1` 按序列号查找；`≥0` 用固定索引 |
+| `CAMERA_FPS` | `30` | 5 / 15 / 30（720P） |
+| `RECORD_SECONDS` | `30` | 录制秒数；`0` 录到按 q |
+| `OUTPUT_DIR` | `"examples"` | 输出目录 |
+| `OUTPUT_NAME` | `None` | `None` → `kinect_YYYYMMDD_HHMMSS.mp4` |
+
+输出：`examples/kinect_*.mp4`，可选同名 `.jpg` 首帧预览。
+
+---
+
+## detect_kinect_live.py — 实时 Kinect 检测
+
+修改文件顶部 **用户配置** 后直接运行：
+
+```bash
+conda activate locateanything
+cd /home/bbncf305/eagle/Embodied
+python detect_kinect_live.py
+```
+
+### 实时链路
+
+```
+Kinect 30fps
+    ├─ 推理线程：VLM 每 ~300ms → bbox → tracker.reset()
+    └─ 主线程：每帧 tracker.update() → [可选] Kalman 前馈 → 显示
+```
+
+### 常用配置
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `TEXT` | `"mouse"` | 检测目标 |
+| `MODE` | `"phrase"` | `phrase` / `single` / `category` |
+| `MODEL_PATH` | LocateAnything-3B 路径 | 模型目录 |
+| `KINECT_SERIAL` | `"000030413612"` | Kinect 序列号 |
+| `CAMERA_FPS` | `30` | 彩色流帧率 |
+| `INFER_EVERY` | `3` | 至少隔 N 帧发起 VLM（实际周期受 ~300ms 推理限制） |
+| `INFER_SCALE` | `0.6` | 推理前缩放（越小越快） |
+| `TRACKER` | `"ostrack"` | `none` / `csrt` / `ostrack` |
+| `USE_KALMAN` | `True` | 2D 卡尔曼前馈（仅影响显示框） |
+| `KALMAN_PREDICT_MODE` | `"hybrid"` | `none` / `manual` / `auto` / `hybrid` |
+| `KALMAN_MANUAL_TIME` | `0.12` | 固定提前量（秒） |
+| `KALMAN_MAX_JUMP_PX` | `120.0` | VLM 跳变超过该像素则重建滤波器 |
+| `NO_DISPLAY` | `False` | `True` 无窗口后台跑 |
+| `RECORD_PATH` | `None` | 可选录制带框 MP4 |
+| `VERBOSE_MODEL` | `False` | 打印模型内部 `Statistic Info` |
+
+### OSTrack 配置（`TRACKER="ostrack"`）
+
+| 变量 | 说明 |
+|------|------|
+| `OSTRACK_PATH` | OSTrack 仓库，默认 `~/OSTrack` |
+| `OSTRACK_CHECKPOINT` | 权重路径（conda 环境变量可覆盖） |
+| `OSTRACK_CONFIG` | `vitb_256_mae_ce_32x4_ep300` |
+| `OSTRACK_DEVICE` | `cuda` |
+
+环境变量（`conda activate locateanything` 已写入）：`OSTRACK_PATH`、`OSTRACK_CHECKPOINT`、`MAGPIE_TRACKING_PKG`。
+
+### 追踪器对比
+
+| TRACKER | 中间帧行为 | 耗时（3090） | 适用 |
+|---------|-----------|-------------|------|
+| `none` | 复用上一帧 VLM 框，物体动则框冻住 | 0 | 调试 VLM |
+| `csrt` | OpenCV 每帧更新 | ~5ms | 轻量、易漂移 |
+| `ostrack` | OSTrack ViT 每帧更新 | ~7ms（首帧 init ~190ms） | **推荐** |
+
+### 卡尔曼前馈调参
+
+| 场景 | `KALMAN_MANUAL_TIME` |
+|------|----------------------|
+| `TRACKER=ostrack` | **0.05 ~ 0.12**（补偿显示/追踪小延迟） |
+| `TRACKER=none` | **0.25 ~ 0.35**（补偿 VLM ~300ms） |
+| 框冲过头 | 减小 manual_time 或 `KALMAN_PREDICT_MODE="manual"` |
+| 仍滞后 | 增大 manual_time（如 0.18） |
+
+### 交互与状态栏
+
+- 预览窗口按 **q** 退出；按 **i** 强制 VLM 推理
+- 状态栏示例：
+
+```
+cap 29.8 fps | infer 3.2 fps | boxes 1 (OSTrack+KF183ms)
+```
+
+| 字段 | 含义 |
+|------|------|
+| `cap` | 相机取流帧率 |
+| `infer` | VLM 推理频率（≈ 1000/推理ms） |
+| `boxes N` | 当前显示框数量 |
+| `OSTrack` | 追踪器类型 |
+| `KF183ms` | 卡尔曼 hybrid 提前量 ≈ 183ms |
+| `reuse` | 无追踪，复用 VLM 框 |
+
+---
+
+## locateanything_worker.py — Worker API
+
+作为库在其他脚本中引用，或直接运行查看示例：
+
+```bash
+python locateanything_worker.py
+```
+
+Python 调用（标准路径，实时/单帧）：
+
+```python
+from locateanything_worker import LocateAnythingWorker
+from PIL import Image
+
+worker = LocateAnythingWorker("/home/bbncf305/models/LocateAnything-3B")
+img = Image.open("test.jpg").convert("RGB")
+result = worker.ground_multi(img, "鼠标")
+boxes = worker.parse_boxes(result["answer"], img.width, img.height)
+```
+
+批量 + la_flash（需 `PYTHONPATH` 指向模型目录）：
+
+```python
+worker = LocateAnythingWorker(
+    "/home/bbncf305/models/LocateAnything-3B",
+    use_batch_runtime=True,
+    attn="la_flash",
+    vision_attn="flash_attention_2",
+    scheduler="pipeline",
+)
+results = worker.detect_batch([(img, ["person", "car"])])
+```
+
+---
+
+## 性能参考（RTX 3090 24GB）
+
+| 场景 | 配置 | 耗时 |
+|------|------|------|
+| VLM 推理 | `INFER_SCALE=0.6` | ~287–324 ms/次 |
+| VLM 推理 | `INFER_SCALE=1.0` | ~1059 ms/次 |
+| OSTrack 追踪 | 单目标，稳态 | ~7 ms/帧 |
+| OSTrack init | 首帧 | ~190 ms |
+| CSRT 追踪 | 单目标 | ~5 ms/帧 |
+| 卡尔曼前馈 | 纯 CPU | < 1 ms/帧 |
+
+显存：LocateAnything 3B + OSTrack 同开约 **8–10 GB**。
+
+调参建议：
+
+- 实时跟手：`TRACKER=ostrack` + `USE_KALMAN=True`
+- 仅 VLM 调试：`TRACKER=none`，`USE_KALMAN=True` 且 `KALMAN_MANUAL_TIME=0.3`
+- 离线成片：`record_kinect.py` → `detect_video.py --infer-every 3`
+- 精度优先：提高 `INFER_SCALE` 或减小 `INFER_EVERY`
+
+---
+
+## 相关文档
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — 系统架构与数据流
+- [SERVER_DEPLOY.md](SERVER_DEPLOY.md) — H100 远程服务部署与运维（含 SSH 隧道）
+- [DEV_NOTES.md](DEV_NOTES.md) — 故障排查与日志说明
+- [TRAINING.md](TRAINING.md) — 训练与微调
+- [../README.md](../README.md) — 官方 LocateAnything 说明
