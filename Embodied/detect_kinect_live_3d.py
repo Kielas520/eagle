@@ -6,7 +6,18 @@
     cd /home/bbncf305/eagle/Embodied
     python detect_kinect_live_3d.py
 
-输出坐标为彩色相机坐标系（米）：+X 右、+Y 下、+Z 前。无机械臂/TF，不做 base_link 变换。
+ROS2 + RViz（参考 Magpie）：
+    # 终端 1：RViz 可视化
+    source /opt/ros/humble/setup.bash
+    source ~/eagle/ros_ws/install/setup.bash
+    ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
+
+    # 终端 2：感知节点（发布 /eagle/object_pose 等）
+    conda activate locateanything
+    cd ~/eagle/Embodied
+    python detect_kinect_live_3d.py --ros
+
+输出坐标为彩色相机坐标系（米）：+X 右、+Y 下、+Z 前（camera_color_optical_frame）。
 """
 
 # =============================================================================
@@ -109,6 +120,7 @@ VERBOSE_MODEL = False
 # 程序实现（一般无需修改）
 # =============================================================================
 
+import argparse
 import os
 import sys
 import time
@@ -255,10 +267,42 @@ def format_xyz_log(boxes: list[dict], xyz_list: list[tuple[float, float, float] 
     return " | ".join(parts) if parts else "no boxes"
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Kinect + LocateAnything 3D 实时检测")
+    parser.add_argument(
+        "--ros",
+        action="store_true",
+        help="启用 ROS2 发布（/eagle/object_pose、/eagle/debug_image、TF）",
+    )
+    parser.add_argument(
+        "--ros-frame",
+        default="camera_color_optical_frame",
+        help="3D 位姿与 TF 的 frame_id（默认 camera_color_optical_frame）",
+    )
+    return parser.parse_args()
+
+
 def main() -> int:
+    args = parse_args()
+
     if INFER_EVERY < 1:
         print("INFER_EVERY 必须 >= 1", file=sys.stderr)
         return 1
+
+    ros_pub = None
+    if args.ros:
+        from ros_publisher import EagleRosPublisher, is_ros_available
+
+        if not is_ros_available():
+            print(
+                "Error: --ros 需要 ROS2 Humble 环境。\n"
+                "  source /opt/ros/humble/setup.bash\n"
+                "  source ~/eagle/ros_ws/install/setup.bash",
+                file=sys.stderr,
+            )
+            return 1
+        ros_pub = EagleRosPublisher(TEXT, frame_id=args.ros_frame)
+        print(f"ROS2 发布已启用，Fixed Frame 请设为 {args.ros_frame}")
 
     font = load_cjk_font(FONT_SIZE)
 
@@ -299,8 +343,14 @@ def main() -> int:
     )
     print(f"Color intrinsics: fx={fx:.2f}, fy={fy:.2f}, cx={cx:.2f}, cy={cy:.2f}")
 
+    warmed = False
     for _ in range(8):
-        k4a.get_capture(timeout=1000)
+        cap = k4a.get_capture(timeout=1000)
+        if cap is not None and cap.color is not None:
+            if ros_pub is not None and not warmed:
+                h, w = cap.color.shape[:2]
+                ros_pub.set_intrinsics(fx, fy, cx, cy, w, h)
+                warmed = True
 
     infer_thread = LiveInferenceThread(
         worker=worker,
@@ -421,6 +471,9 @@ def main() -> int:
             )
             vis_bgr = cv2.cvtColor(np.array(vis_rgb), cv2.COLOR_RGB2BGR)
 
+            if ros_pub is not None:
+                ros_pub.publish(vis_rgb, display_boxes, display_xyz)
+
             if writer is None and record_path:
                 h, w = vis_bgr.shape[:2]
                 writer = open_video_writer(record_path, w, h, float(CAMERA_FPS))
@@ -448,6 +501,8 @@ def main() -> int:
             writer.release()
         if viewer is not None:
             viewer.close()
+        if ros_pub is not None:
+            ros_pub.close()
 
     print(f"Stopped. Total inferences: {infer_thread.infer_count}")
     if record_path:
