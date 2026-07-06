@@ -6,7 +6,8 @@
   /eagle/camera_info          sensor_msgs/CameraInfo
 
 发布 TF:
-  camera_color_optical_frame → <object_name>_<i>   （每个检测目标）
+  base_link 与 camera_color_optical_frame 由 base_frame_node 发布单位 TF
+  （检测位姿直接使用 base_link，与光学系重合）
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ class EagleRosPublisher:
         self._pose_pub = self._node.create_publisher(ObjectPoseArray, "/eagle/object_pose", 10)
         self._image_pub = self._node.create_publisher(RosImage, "/eagle/debug_image", 10)
         self._info_pub = self._node.create_publisher(CameraInfo, "/eagle/camera_info", 10)
+        self._publish_object_tf = False  # 避免 RViz 里 TF 轴叠在一起
 
         self._fx = self._fy = self._cx = self._cy = 0.0
         self._img_w = self._img_h = 0
@@ -112,15 +114,16 @@ class EagleRosPublisher:
             obj.pose.orientation.w = 1.0
             pose_array.objects.append(obj)
 
-            tf_msg = TransformStamped()
-            tf_msg.header.stamp = stamp
-            tf_msg.header.frame_id = self._frame_id
-            tf_msg.child_frame_id = obj.item
-            tf_msg.transform.translation.x = float(x)
-            tf_msg.transform.translation.y = float(y)
-            tf_msg.transform.translation.z = float(z)
-            tf_msg.transform.rotation.w = 1.0
-            self._tf_broadcaster.sendTransform(tf_msg)
+            if self._publish_object_tf:
+                tf_msg = TransformStamped()
+                tf_msg.header.stamp = stamp
+                tf_msg.header.frame_id = self._frame_id
+                tf_msg.child_frame_id = obj.item
+                tf_msg.transform.translation.x = float(x)
+                tf_msg.transform.translation.y = float(y)
+                tf_msg.transform.translation.z = float(z)
+                tf_msg.transform.rotation.w = 1.0
+                self._tf_broadcaster.sendTransform(tf_msg)
 
         self._pose_pub.publish(pose_array)
 

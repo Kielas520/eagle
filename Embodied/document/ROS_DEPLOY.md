@@ -17,21 +17,21 @@ detect_kinect_live_3d.py --ros
     └─► TF: camera_color_optical_frame → <目标名>_0
 
 eagle_viz_pkg（由 launch 启动）
-    ├─► camera_static_tf_node       TF: camera_link → camera_color_optical_frame
-    └─► object_pose_marker_node     /eagle/object_pose → /eagle/object_pose_markers
+    ├─► world_frame_node            TF: world → camera_color_optical_frame（高度见 yaml）
+    └─► object_pose_marker_node     cam XYZ → world 显示
 
 RViz2
-    ├─ MarkerArray: /eagle/object_pose_markers（3D 球体 + 文字）
-    ├─ Image:       /eagle/debug_image（2D 检测预览）
-    └─ TF:          相机坐标系 + 各目标坐标系
+    Fixed Frame: world（Z 向上，原点在地面）
 ```
 
-**坐标系**：`camera_color_optical_frame`（REP-103 光学坐标系）
-- +X：右
-- +Y：下
-- +Z：前（深度方向）
+**坐标系**：
 
-与 `detect_kinect_live_3d.py` 控制台输出的 `cam XYZ(m)` 一致。
+| 系 | 说明 |
+|----|------|
+| `camera_color_optical_frame` | 检测输出：+X 右、+Y 下、+Z 前 |
+| `world` | RViz 显示：Z 向上，**原点在地面**，相机高度见 yaml（默认 1.525m） |
+
+转换：`world_z = camera_height_m - cam_z`（`camera_height_m` 在 `object_pose_marker.yaml` 中配置）
 
 ---
 
@@ -123,15 +123,36 @@ launch 已预加载 `eagle_3d.rviz`，默认包含以下 Display：
 
 | Display | Topic / 设置 | 作用 |
 |---------|-------------|------|
-| **Fixed Frame** | `camera_color_optical_frame` | 世界坐标系（相机光学系） |
-| **Grid** | Reference Frame = `camera_color_optical_frame` | 地面参考网格 |
-| **TF** | — | 显示相机系与各目标子坐标系 |
-| **ObjectPoseMarkers** | `/eagle/object_pose_markers` | 3D 球体 + 文字标签 |
+| **Fixed Frame** | `world` | 地面 z=0，Z 向上 |
+| **Grid** | Reference Frame = `world` | 地面参考网格 |
+| **TF** | `world` + `camera_color_optical_frame` | 相机高度见 yaml |
+| **ObjectPoseMarkers** | `/eagle/object_pose_markers` | 地面上的物体 + 相机射线 |
 | **DebugImage** | `/eagle/debug_image` | 带检测框的 2D 图像 |
+
+### 坐标系说明
+
+检测输出 `cam XYZ` 为光学系。RViz 转换为 world：
+
+| 轴 | world 含义 |
+|----|-----------|
+| X/Y | 地面水平位置 |
+| Z | 高度（0 = 地面，相机高度见 yaml） |
+
+示例 `(-0.039, 0.063, 0.636)` → world `(-0.04, 0.06, 0.89)`（1.525 - 0.636）
+
+### 调整相机高度
+
+编辑 `ros_ws/src/eagle_viz_pkg/config/object_pose_marker.yaml` 中的 `camera_height_m`，然后重新编译并重启 launch：
+
+```bash
+cd ~/eagle/ros_ws && colcon build --symlink-install --packages-select eagle_viz_pkg eagle_bringup
+source ~/eagle/ros_ws/setup_eagle_ros.sh
+ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
+```
 
 ### 手动添加 Display（若配置丢失）
 
-1. 打开 RViz2，将左上角 **Fixed Frame** 设为 `camera_color_optical_frame`
+1. 打开 RViz2，**Fixed Frame** 设为 `world`
 2. 点击 **Add** → **By topic**：
    - `/eagle/object_pose_markers` → **MarkerArray**
    - `/eagle/debug_image` → **Image**

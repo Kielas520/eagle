@@ -23,14 +23,18 @@ Visualization Manager:
         Z: 0
       Plane: XY
       Plane Cell Count: 20
-      Reference Frame: camera_color_optical_frame
+      Reference Frame: world
       Value: true
     - Class: rviz_default_plugins/TF
       Enabled: true
       Frame Timeout: 15
       Frames:
-        All Enabled: true
-      Marker Scale: 0.3
+        All Enabled: false
+        camera_color_optical_frame:
+          Value: true
+        world:
+          Value: true
+      Marker Scale: 0.2
       Name: TF
       Show Arrows: true
       Show Axes: true
@@ -66,7 +70,7 @@ Visualization Manager:
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
-    Fixed Frame: camera_color_optical_frame
+    Fixed Frame: world
     Frame Rate: 30
   Name: root
   Tools:
@@ -79,22 +83,22 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 2.5
+      Distance: 1.8
       Enable Stereo Rendering:
         Value: false
       Focal Point:
         X: 0
         Y: 0
-        Z: 1.0
+        Z: 0.05
       Focal Shape Fixed Size: true
       Focal Shape Size: 0.05
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.01
-      Pitch: 0.5
-      Target Frame: camera_color_optical_frame
+      Pitch: 0.8
+      Target Frame: world
       Value: Orbit (rviz)
-      Yaw: 0.8
+      Yaw: 0.6
 Window Geometry:
   Displays:
     collapsed: false
