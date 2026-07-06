@@ -9,16 +9,19 @@
 source /opt/ros/humble/setup.bash
 cd ~/eagle/ros_ws
 colcon build --symlink-install
-source install/setup.bash
+source setup_eagle_ros.sh
 
 # 终端 1：RViz
 ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
 
 # 终端 2：感知（conda 环境）
 conda activate locateanything
+source ~/eagle/ros_ws/setup_eagle_ros.sh
 cd ~/eagle/Embodied
 python detect_kinect_live_3d.py --ros
 ```
+
+环境检查：`bash ~/eagle/ros_ws/scripts/check_env.sh`
 
 详细说明见 [Embodied/document/ROS_DEPLOY.md](../Embodied/document/ROS_DEPLOY.md)。
 

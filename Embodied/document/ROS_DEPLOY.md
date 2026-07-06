@@ -39,32 +39,37 @@ RViz2
 
 | 组件 | 版本 |
 |------|------|
-| Ubuntu | 22.04 |
-| ROS2 | Humble |
+| Ubuntu | **22.04** |
+| ROS2 | **Humble** |
 | conda 环境 | `locateanything`（与 Embodied 推理相同） |
 | 编译工具 | `colcon`, `rosdep` |
 
-> 本机若仅有 ROS Noetic，需在 Ubuntu 22.04 + ROS2 Humble 机器上编译运行。
+### 一键环境检查
+
+```bash
+bash ~/eagle/ros_ws/scripts/check_env.sh
+```
+
+### 环境初始化
+
+```bash
+# 每次新终端（或写入 ~/.bashrc 已自动 source）
+source ~/eagle/ros_ws/setup_eagle_ros.sh
+```
 
 ---
 
 ## 3. 编译 ROS 工作空间
 
 ```bash
-# 安装 ROS2 依赖（首次）
-sudo apt update
-sudo apt install -y \
-  ros-humble-rviz2 \
-  ros-humble-cv-bridge \
-  ros-humble-tf2-ros \
-  ros-humble-vision-msgs \
-  python3-colcon-common-extensions
+# 安装系统依赖（首次）
+bash ~/eagle/ros_ws/scripts/install_deps.sh
 
 # 编译
 cd ~/eagle/ros_ws
 source /opt/ros/humble/setup.bash
 colcon build --symlink-install
-source install/setup.bash
+source setup_eagle_ros.sh
 ```
 
 ---
@@ -74,8 +79,7 @@ source install/setup.bash
 ### 终端 1：RViz 可视化栈
 
 ```bash
-source /opt/ros/humble/setup.bash
-source ~/eagle/ros_ws/install/setup.bash
+source ~/eagle/ros_ws/setup_eagle_ros.sh
 ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
 ```
 

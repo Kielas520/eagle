@@ -1,4 +1,6 @@
-topic: /eagle/object_pose
-marker_topic: /eagle/object_pose_markers
-marker_scale: 0.04
-marker_lifetime_sec: 0.5
+/**:
+  ros__parameters:
+    topic: "/eagle/object_pose"
+    marker_topic: "/eagle/object_pose_markers"
+    marker_scale: 0.04
+    marker_lifetime_sec: 0.5
