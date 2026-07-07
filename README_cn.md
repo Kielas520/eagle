@@ -143,6 +143,21 @@ Kinect 取流 → LocateAnything VLM (~300ms)
 
 详见 **[Embodied/document/ARCHITECTURE.md](Embodied/document/ARCHITECTURE.md)**。
 
+### 3b. Kinect 实时预览（YOLO + ByteTrack/DeepSORT，备选）
+
+不依赖 VLM，适合 COCO 已知类别或自训练 YOLO 权重的多目标跟踪：
+
+```bash
+cd Embodied
+conda activate locateanything
+pip install -r requirements-yolo-track.txt   # 首次
+
+python detect_kinect_live_yolo.py              # 2D
+python detect_kinect_live_yolo_3d.py --ros     # 3D + ROS
+```
+
+YOLO 权重推荐放在 `/home/bbncf305/models/yolo/`（与 LocateAnything 同级），在脚本顶部修改 `YOLO_MODEL`。详见 **[Embodied/document/SCRIPTS.md](Embodied/document/SCRIPTS.md)** 的 YOLO 管线章节。
+
 ### 4. 远程 VLM 服务部署（边缘 + 云端）
 
 本机 GPU 留给 OSTrack 追踪，VLM 推理部署在 H100 服务器：

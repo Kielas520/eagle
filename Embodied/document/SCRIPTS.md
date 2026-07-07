@@ -41,6 +41,10 @@ record_kinect.py    detect_video.py
 实时预览（三层：VLM + 追踪 + 卡尔曼前馈）
 detect_kinect_live.py
      VLM (~300ms) → OSTrack (~7ms/帧) → Kalman 前馈（可选）
+
+备选实时预览（YOLO + 多目标跟踪，不依赖 VLM）
+detect_kinect_live_yolo.py / detect_kinect_live_yolo_3d.py
+     YOLO (~5–15ms) → ByteTrack/DeepSORT → Kalman 前馈（可选）→ 深度 3D（3d 版）
 ```
 
 离线链路输出时间轴可重采样，推理慢不影响成片 fps。  
@@ -56,6 +60,11 @@ detect_kinect_live.py
 | `detect_video.py` | MP4 离线逐帧/隔帧检测 → 带框视频 | 命令行 |
 | `record_kinect.py` | Kinect 彩色流录制 MP4 | 文件顶部配置 |
 | `detect_kinect_live.py` | Kinect 实时取流 + VLM + 追踪 + 预览 | 文件顶部配置 |
+| `detect_kinect_live_3d.py` | Kinect 实时 3D（VLM + 追踪 + 深度 + ROS） | 文件顶部配置 + `--ros` |
+| `detect_kinect_live_yolo.py` | Kinect 实时 YOLO + ByteTrack/DeepSORT（2D） | 文件顶部配置 |
+| `detect_kinect_live_yolo_3d.py` | Kinect 实时 YOLO + 跟踪 + 深度 3D + ROS | 文件顶部配置 + `--ros` |
+| `yolo_multitrack.py` | YOLO 检测 + DeepSORT/ByteTrack 封装 | 库 |
+| `requirements-yolo-track.txt` | YOLO 跟踪管线可选依赖 | pip install |
 | `ostrack_tracker_manager.py` | OSTrack 追踪器封装（被 live 脚本引用） | 库 |
 | `bbox_kalman.py` | 2D 框卡尔曼前馈（被 live 脚本引用） | 库 |
 | `locateanything_worker.py` | Worker API 示例（含 batch 模式） | 直接运行看 demo |
@@ -290,6 +299,111 @@ results = worker.detect_batch([(img, ["person", "car"])])
 - 仅 VLM 调试：`TRACKER=none`，`USE_KALMAN=True` 且 `KALMAN_MANUAL_TIME=0.3`
 - 离线成片：`record_kinect.py` → `detect_video.py --infer-every 3`
 - 精度优先：提高 `INFER_SCALE` 或减小 `INFER_EVERY`
+
+---
+
+## YOLO + ByteTrack/DeepSORT 备选管线
+
+与 LocateAnything 管线**并行独立**，不修改 `detect_kinect_live*.py` 原有逻辑。
+
+### 环境（同一 `locateanything` conda）
+
+```bash
+conda activate locateanything
+cd /home/bbncf305/eagle/Embodied
+pip install -r requirements-yolo-track.txt
+```
+
+| 依赖 | 用途 |
+|------|------|
+| `ultralytics` | YOLOv8 检测 |
+| `deep-sort-realtime` | DeepSORT（运动 + ReID 外观） |
+| `supervision` | ByteTrack（低分框二次匹配，无需 ReID） |
+
+### 模型 / 权重路径
+
+| 组件 | 配置参数 | 推荐路径 | 说明 |
+|------|----------|----------|------|
+| **YOLO 检测** | `YOLO_MODEL` | `/home/bbncf305/models/yolo/yolov8n.pt` | 与 LocateAnything 同级 `models/` 目录；也可用短名 `yolov8n.pt` |
+| YOLO 自动下载缓存 | — | `Embodied/weights/` 或 `~/.config/Ultralytics/settings.yaml` 中的 `weights_dir` | 首次用短名时从 GitHub 下载 |
+| **DeepSORT ReID** | — | `{conda}/lib/python3.10/site-packages/deep_sort_realtime/embedder/weights/` | 随 pip 包安装，无需配置 |
+| **ByteTrack** | — | 无 | 纯算法，无权重文件 |
+| **Kinect 深度内参** | — | 设备自动读取 | 无需路径 |
+
+手动下载 YOLO 官方权重示例：
+
+```bash
+mkdir -p /home/bbncf305/models/yolo
+cd /home/bbncf305/models/yolo
+# 方式 1：Ultralytics CLI
+yolo export model=yolov8n.pt  # 或首次 python 脚本自动下载后复制到此目录
+# 方式 2：从 GitHub releases 下载 .pt 文件
+# https://github.com/ultralytics/assets/releases
+```
+
+自训练权重：将 `best.pt` 放到 `models/yolo/`，设 `YOLO_MODEL` 为绝对路径，并修改 `TARGET_CLASSES` 为你的类别名。
+
+### 运行
+
+```bash
+# 2D 实时预览
+python detect_kinect_live_yolo.py
+
+# 3D + ROS（与 detect_kinect_live_3d.py 共用 RViz launch）
+python detect_kinect_live_yolo_3d.py --ros
+```
+
+参数均在脚本顶部「用户配置」区修改（无命令行参数，与 `detect_kinect_live.py` 风格一致）。
+
+### 参数一览
+
+#### YOLO 检测
+
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `YOLO_MODEL` | `yolov8n.pt` | 权重路径，见上表 |
+| `YOLO_CONF` | `0.25` | 检测置信度阈值 |
+| `YOLO_IOU` | `0.45` | NMS IoU 阈值 |
+| `YOLO_DEVICE` | `cuda` | 推理设备；`""` = 自动 |
+| `TARGET_CLASSES` | `mouse` | COCO 类名过滤，逗号分隔；`""` = 全部 80 类 |
+
+常用官方权重：`yolov8n.pt`（最快）· `yolov8s.pt` · `yolov8m.pt`（更准）
+
+#### 跟踪器
+
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `TRACKER` | `bytetrack` | `bytetrack` 或 `deepsort` |
+| `DEEPSORT_MAX_AGE` | `30` | 轨迹丢失后保留帧数 |
+| `DEEPSORT_N_INIT` | `3` | 确认新轨迹所需连续帧数 |
+| `DEEPSORT_MAX_IOU` | `0.7` | IoU 匹配阈值 |
+| `BYTETRACK_THRESH` | `0.5` | 高分检测阈值 |
+| `BYTETRACK_BUFFER` | `30` | 丢失轨迹缓冲帧数 |
+| `BYTETRACK_MATCH` | `0.8` | 二次匹配 IoU 阈值 |
+
+#### Kinect / 卡尔曼 / 3D（3d 脚本额外）
+
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `KINECT_SERIAL` | `000030413612` | 相机序列号 |
+| `DEVICE_ID` | `-1` | `-1` 按序列号查找；`>=0` 用设备索引 |
+| `CAMERA_FPS` | `30` | 彩色流帧率 5/15/30 |
+| `USE_KALMAN` | `True` | 是否启用 2D 卡尔曼前馈 |
+| `KALMAN_MANUAL_TIME` | `0.08` | 固定提前量（秒） |
+| `DEPTH_MIN` / `DEPTH_MAX` | `0.1` / `5.0` | 有效深度范围（米） |
+| `DEPTH_ROI_SHRINK` | `0.4` | bbox 内缩比例 |
+| `DEPTH_PERCENTILE` | `10.0` | 深度分位数，越小越取前表面 |
+| `XYZ_SMOOTH_ALPHA` | `0.3` | XYZ 低通平滑系数 |
+
+> **注意**：COCO 80 类不含「鼠标」。跟踪鼠标等开放词汇目标请继续用 VLM 管线，或换自训练 YOLO 权重。
+
+### 选型对比
+
+| 维度 | ByteTrack | DeepSORT |
+|------|-----------|----------|
+| 速度 | 快，无 ReID | 较慢，需外观特征 |
+| 遮挡 | 中等（低分框抢救） | 强（ReID 重识别） |
+| 推荐场景 | 实时监控、多目标计数 | ID 稳定性要求高 |
 
 ---
 

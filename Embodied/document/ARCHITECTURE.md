@@ -13,7 +13,8 @@ Embodied 目录下 Kinect + LocateAnything 本地推理的整体结构、模块�
 | 链路 | 入口脚本 | 特点 |
 |------|----------|------|
 | **离线成片** | `record_kinect.py` → `detect_video.py` | 效果最接近官方 Demo，不受实时延迟约束 |
-| **实时预览** | `detect_kinect_live.py` | Kinect 取流 + 多层后处理，需跟墙钟 |
+| **实时预览（VLM）** | `detect_kinect_live.py` / `detect_kinect_live_3d.py` | Kinect + LocateAnything + OSTrack |
+| **实时预览（YOLO）** | `detect_kinect_live_yolo.py` / `detect_kinect_live_yolo_3d.py` | Kinect + YOLO + ByteTrack/DeepSORT，无 VLM |
 
 辅助脚本：`detect_by_text.py`（单图验证）、`locateanything_worker.py`（Worker API）。
 
@@ -28,6 +29,7 @@ Embodied 目录下 Kinect + LocateAnything 本地推理的整体结构、模块�
 │  推理 / 追踪层                                                    │
 │    locateanything_worker.py  ← LocateAnything-3B (VLM)           │
 │    ostrack_tracker_manager.py ← OSTrack ViT (可选)               │
+│    yolo_multitrack.py         ← YOLO + ByteTrack/DeepSORT (备选) │
 │    bbox_kalman.py             ← 2D Kalman 前馈 (可选)            │
 ├─────────────────────────────────────────────────────────────────┤
 │  设备 / 工具层                                                    │
@@ -155,6 +157,23 @@ Kalman      -      KF     KF     ...    KF     KF     KF
 - **有 OSTrack**：每帧更新；VLM 每 ~300ms **reset** 校正漂移
 - **有 Kalman**：在 OSTrack 观测上再打 **~120ms 提前量**（hybrid 默认）
 
+### 3.5 YOLO 备选链路（detect_kinect_live_yolo*.py）
+
+与 VLM 管线并行，**每帧** YOLO 检测 + 多目标跟踪，无后台推理线程：
+
+```
+Kinect 30fps → YOLO 检测 (~5–15ms) → ByteTrack/DeepSORT → Kalman → 显示 / 3D / ROS
+```
+
+| 组件 | 配置参数 | 权重 / 路径 |
+|------|----------|-------------|
+| YOLO | `YOLO_MODEL` | 推荐 `/home/bbncf305/models/yolo/yolov8n.pt`；短名自动下载到 `weights/` |
+| DeepSORT ReID | — | 随 `deep-sort-realtime` pip 包安装 |
+| ByteTrack | — | 无权重 |
+| Kinect 内参 | — | 设备自动读取 |
+
+详见 [SCRIPTS.md — YOLO 管线](SCRIPTS.md#yolo--bytetrackdeepsort-备选管线)。
+
 ---
 
 ## 4. 模块说明
@@ -178,7 +197,17 @@ Kalman      -      KF     KF     ...    KF     KF     KF
 | 多目标 | 每个 bbox 一个 OSTrack session，`track_batch` 批量推理 |
 | 依赖 | `~/OSTrack` 仓库 + ModelScope 权重 + conda 环境变量 |
 
-### 4.3 bbox_kalman.py
+### 4.3 yolo_multitrack.py
+
+| 项目 | 说明 |
+|------|------|
+| 职责 | YOLO 检测 + ByteTrack / DeepSORT 多目标关联 |
+| 入口脚本 | `detect_kinect_live_yolo.py` / `detect_kinect_live_yolo_3d.py` |
+| YOLO 权重 | 脚本 `YOLO_MODEL`，推荐 `/home/bbncf305/models/yolo/*.pt` |
+| DeepSORT ReID | pip 包内置 MobileNet，路径无需配置 |
+| 输出 | `{"x1","y1","x2","y2","track_id","class_name",...}` |
+
+### 4.4 bbox_kalman.py
 
 | 项目 | 说明 |
 |------|------|
@@ -188,7 +217,7 @@ Kalman      -      KF     KF     ...    KF     KF     KF
 | 模式 | `hybrid` = `manual_time` + 实测帧间隔 |
 | 范围 | **仅影响显示**；不改 VLM / OSTrack 内部状态 |
 
-### 4.4 kinect_utils.py
+### 4.5 kinect_utils.py
 
 | 项目 | 说明 |
 |------|------|
