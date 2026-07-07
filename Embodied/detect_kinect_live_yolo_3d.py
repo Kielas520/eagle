@@ -8,92 +8,160 @@
     cd /home/bbncf305/eagle/Embodied
     python detect_kinect_live_yolo_3d.py
 
-ROS2 + RViz：
+ROS2 + RViz（Ubuntu 22.04 + Humble）：
+    # 终端 1：RViz 可视化
     source ~/eagle/ros_ws/setup_eagle_ros.sh
     ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
+
+    # 终端 2：感知节点（发布 /eagle/object_pose 等）
+    conda activate locateanything
+    source ~/eagle/ros_ws/setup_eagle_ros.sh
+    cd ~/eagle/Embodied
     python detect_kinect_live_yolo_3d.py --ros
 
 输出坐标为相机光学系（米）：+X 右、+Y 下、+Z 前（camera_color_optical_frame）。
+RViz 中 Fixed Frame 请设为 world；位姿由 viz 节点自动转换到地面坐标系显示。
 """
 
 # =============================================================================
 # 用户配置 — 修改这里的参数，保存后直接 python detect_kinect_live_yolo_3d.py 启动
 # =============================================================================
 #
-# ── 权重 / 模型路径说明 ─────────────────────────────────────────────────────
+# 流水线（每帧）：
+#   Kinect 彩色+深度 → YOLO 检测 → ByteTrack/DeepSORT → 卡尔曼前馈(可选)
+#   → 深度反投影 XYZ → tkinter 预览 / ROS 发布
 #
-# 【YOLO 检测权重】参数 YOLO_MODEL
-#   推荐目录：/home/bbncf305/models/yolo/
-#   写法与缓存规则同 detect_kinect_live_yolo.py 顶部注释。
-#   常用官方权重：yolov8n.pt（最快）/ yolov8s.pt / yolov8m.pt（更准更慢）
-#   自训练：将训练得到的 best.pt 放到 models/yolo/ 并设绝对路径。
+# ── 权重 / 模型路径 ─────────────────────────────────────────────────────────
 #
-# 【DeepSORT ReID】/ 【ByteTrack】路径说明同 2D 脚本，无需额外配置。
+# 【YOLO 检测权重】YOLO_MODEL
+#   推荐目录（与 LocateAnything 同级）：/home/bbncf305/models/yolo/
+#   支持三种写法（Ultralytics 按序解析）：
+#     1) 绝对路径（推荐）  /home/bbncf305/models/yolo/yolov8n.pt
+#     2) 相对 Embodied/    models/yolo/yolov8n.pt
+#     3) 官方短名（首次自动下载）  yolov8n.pt
+#   自动下载缓存：Embodied/weights/ 或 ~/.config/Ultralytics/settings.yaml
+#   手动下载：python shell/download_yolo_weights.py yolov8n.pt
 #
-# 【深度内参】无需配置路径；启动时从 Kinect 设备自动读取 fx/fy/cx/cy。
+# 【DeepSORT ReID】无需配置，随 deep-sort-realtime pip 包安装
+# 【ByteTrack】无权重文件
+# 【Kinect 深度内参】无需配置，启动时自动读取 fx/fy/cx/cy
 #
 # ── YOLO 检测 ───────────────────────────────────────────────────────────────
 
-YOLO_MODEL = "/home/bbncf305/models/yolo/yolov8n.pt"
-# 小物体（鼠标）可换更大权重：yolov8s.pt
+# YOLO 权重路径（见上方说明）；小物体漏检可换 yolov8s.pt
+YOLO_MODEL = "/home/bbncf305/models/yolo/yolov8s.pt"
 
-YOLO_CONF = 0.15
+# 检测置信度阈值；越高误检越少、漏检越多。鼠标等小目标建议 0.10–0.20
+YOLO_CONF = 0.10
+# NMS IoU 阈值；同类重叠框合并灵敏度
 YOLO_IOU = 0.45
+# 推理设备："cuda" | "cpu" | "0" | ""（空 = 自动）
 YOLO_DEVICE = "cuda"
-# Kinect 720P 宽度 1280；设 1280 避免默认 640 缩图后小目标消失
+# 推理输入边长；Kinect 720P 宽 1280，设 1280 避免缩到 640 后小目标消失
 YOLO_IMGSZ = 1280
 
-# COCO 第 64 类就是 computer mouse；空字符串 = 不过滤，便于调试
+# COCO 类别名过滤，逗号分隔、不区分大小写；空字符串 = 检测全部 80 类
+# COCO 第 64 类为 computer mouse（见 https://docs.ultralytics.com/datasets/detect/coco/）
+# 排查时可设 "" 看能否检到 cup/keyboard 等，确认管线正常后再改回 "mouse"
 TARGET_CLASSES = "mouse"
 
-# True = 每秒打印 raw/track 框数与类别（排查「识别不到」）
+# True = 每秒打印检测/跟踪调试行（含 track id）
 DEBUG_DETECT = True
+# 调试行最小打印间隔（秒）
 DEBUG_DETECT_INTERVAL = 1.0
+# 调试行示例：
+#   [yolo] raw=2 [...] | track=2 [id=5:mouse,...] | biz=2 [#1(tid=5):mouse, #2(tid=9):mouse]
+#   [xyz cam] #1 (0.09,-0.02,0.63) @(743,342) | #2 (...)
 
 # ── 多目标跟踪器 ────────────────────────────────────────────────────────────
 
+# 跟踪器："bytetrack"（快，同款物体推荐）| "deepsort"（需 setuptools<82）
 TRACKER = "bytetrack"
 
+# DeepSORT 参数（TRACKER="deepsort" 时生效）
 DEEPSORT_MAX_AGE = 30
-DEEPSORT_N_INIT = 3
+DEEPSORT_N_INIT = 5
 DEEPSORT_MAX_IOU = 0.7
 
-BYTETRACK_THRESH = 0.2
-BYTETRACK_BUFFER = 30
-BYTETRACK_MATCH = 0.8
+# ByteTrack 参数（TRACKER="bytetrack" 时生效）
+# BYTETRACK_THRESH 应 <= YOLO_CONF
+BYTETRACK_THRESH = 0.12
+BYTETRACK_BUFFER = 45
+BYTETRACK_MATCH = 0.85
+
+# ── 业务 ID（按进入视野顺序 1/2/…，过滤幽灵轨迹）────────────────────────────
+
+USE_BUSINESS_ID = True
+# 连续命中帧数，达到后才分配业务 #1/#2（抑制单帧误检）
+BUSINESS_MIN_HITS = 5
+# 最小框面积（像素²），过小框视为噪声
+BUSINESS_MIN_AREA = 400
+# 最大业务目标数；传送带两只鼠设 2；0 = 不限制
+BUSINESS_MAX_TRACKS = 2
+# 跟踪器 track_id 丢失多少帧后从内部表清除
+BUSINESS_LOST_GRACE = 45
+
+# ── 离开视野 / 框残留 ───────────────────────────────────────────────────────
+
+# True = 当前帧无 YOLO 检测时立即清除所有框（物体出画即消失）
+REQUIRE_RAW_DETECTION = True
+# 轨迹框须与当前帧 raw 检测 IoU >= 此值才显示，过滤跟踪器幽灵框
+RAW_MATCH_IOU = 0.05
+# False = 无目标时卡尔曼不复用旧框滑行
+KALMAN_COAST_ON_EMPTY = False
 
 # ── Kinect 相机 ─────────────────────────────────────────────────────────────
 
+# 设备序列号；DEVICE_ID >= 0 时本项忽略
 KINECT_SERIAL = "000030413612"
+# 设备索引；-1 = 按 KINECT_SERIAL 查找，>= 0 = 直接用该索引
 DEVICE_ID = -1
+# 彩色+深度流帧率：5 | 15 | 30
 CAMERA_FPS = 30
 
-# ── 2D 卡尔曼前馈 ───────────────────────────────────────────────────────────
+# ── 2D 卡尔曼前馈（可选，仅影响预览/显示框位置，不改检测逻辑）──────────────
 
 USE_KALMAN = True
+# 预测模式：none | manual | auto | hybrid
 KALMAN_PREDICT_MODE = "manual"
+# 固定提前量（秒）；YOLO 管线延迟低，建议 0.05–0.12
 KALMAN_MANUAL_TIME = 0.08
+# 观测中心跳变超过该像素时重建滤波器（防目标切换时拖影）
 KALMAN_MAX_JUMP_PX = 120.0
 
-# ── 深度 → 3D（相机系，米）────────────────────────────────────────────────
+# ── 深度 → 3D（相机光学系，单位米）────────────────────────────────────────
 
-DEPTH_MIN = 0.1             # 有效深度下限（米），过近噪声大
-DEPTH_MAX = 5.0             # 有效深度上限（米）
-DEPTH_ROI_SHRINK = 0.4      # bbox 内缩比例 0.05–1.0，越小越取框中心区域
-DEPTH_PERCENTILE = 10.0     # 深度分位数 0–100，越小越取物体前表面
-XYZ_SMOOTH_ALPHA = 0.3      # XYZ 一阶低通 0–1，越小越平滑
-DEBUG_DEPTH = False         # True = 打印深度采样调试信息
-XYZ_PRINT_INTERVAL = 1.0    # 控制台打印 XYZ 的最小间隔（秒）
+# 有效深度范围；过近/过远深度像素会被丢弃
+DEPTH_MIN = 0.1
+DEPTH_MAX = 5.0
+# bbox 内缩比例 0.05–1.0；越小越只取框中心附近深度（减少背景混入）
+DEPTH_ROI_SHRINK = 0.4
+# 深度分位数 0–100；越小越偏向物体前表面（如 10 = 取 ROI 内 10% 分位）
+DEPTH_PERCENTILE = 10.0
+# XYZ 一阶低通平滑 0–1；越小越平滑、延迟越大
+XYZ_SMOOTH_ALPHA = 0.3
+# True = 打印每框深度采样细节（排查 cam XYZ: n/a）
+DEBUG_DEPTH = False
+# 控制台打印 [xyz cam] 的最小间隔（秒）
+XYZ_PRINT_INTERVAL = 1.0
 
-# ── 显示 / 录制 ─────────────────────────────────────────────────────────────
+# ── 显示 / 录制 / ROS ───────────────────────────────────────────────────────
 
+# 是否在检测框中心画十字/圆点
 SHOW_CENTER_POINT = True
+# 预览窗口标题
 WINDOW_TITLE = "YOLO + MultiTrack + Kinect 3D"
+# 预览窗口最大宽度（像素），缩小可减轻 GUI 负担
 DISPLAY_WIDTH = 640
+# 叠加文字字号（框标签 #1 mouse、XYZ 等）
 FONT_SIZE = 18
+# 录制带框 MP4 路径；None = 不录制
 RECORD_PATH = None
+# 最长运行秒数；0 = 一直运行直到按 q 退出
 MAX_SECONDS = 0
+# True = 无窗口（仅 ROS/录制）；False = tkinter 预览
 NO_DISPLAY = False
+# --ros 时发布 /eagle/object_pose、/eagle/debug_image；RViz Fixed Frame = world
 
 # =============================================================================
 # 程序实现（一般无需修改）
@@ -110,11 +178,18 @@ from PIL import Image, ImageDraw, ImageFont
 
 from detect_by_text import sanitize_boxes
 from detect_kinect_live import TkLiveViewer, box_center, load_cjk_font, tkinter_available
+from business_track_manager import BusinessTrackManager, BusinessXYZSmoother
 from detect_kinect_live_3d import XYZSmoother
 from detect_video import open_video_writer
 from kinect_depth_utils import bbox_to_xyz_camera, get_color_intrinsics
 from kinect_utils import open_kinect
-from yolo_multitrack import YoloMultiTrackPipeline, box_display_label, format_track_log, format_track_xyz_log
+from yolo_multitrack import (
+    YoloMultiTrackPipeline,
+    box_display_label,
+    filter_tracks_by_raw,
+    format_track_log,
+    format_track_xyz_log,
+)
 
 
 def _parse_classes(text: str) -> list[str]:
@@ -297,10 +372,25 @@ def main() -> int:
             predict_mode=KALMAN_PREDICT_MODE,
             manual_predict_time=KALMAN_MANUAL_TIME,
             max_jump_px=KALMAN_MAX_JUMP_PX,
+            coast_timeout_sec=0.0 if not KALMAN_COAST_ON_EMPTY else 0.5,
         )
         kalman_label = kalman_mgr.label
 
-    xyz_smoother = XYZSmoother(XYZ_SMOOTH_ALPHA)
+    xyz_smoother = (
+        BusinessXYZSmoother(XYZ_SMOOTH_ALPHA)
+        if USE_BUSINESS_ID
+        else XYZSmoother(XYZ_SMOOTH_ALPHA)
+    )
+    business_mgr = (
+        BusinessTrackManager(
+            min_hits=BUSINESS_MIN_HITS,
+            min_area_px=BUSINESS_MIN_AREA,
+            max_tracks=BUSINESS_MAX_TRACKS,
+            lost_grace_frames=BUSINESS_LOST_GRACE,
+        )
+        if USE_BUSINESS_ID
+        else None
+    )
     last_xyz_print = 0.0
     last_debug_print = 0.0
 
@@ -326,26 +416,40 @@ def main() -> int:
             tracked_boxes, raw_boxes = pipeline.process(frame_bgr)
             detect_fps = 1.0 / max(1e-6, time.time() - t_det)
 
+            img_h, img_w = frame_bgr.shape[:2]
+            tracker_boxes = filter_tracks_by_raw(
+                tracked_boxes,
+                raw_boxes,
+                min_iou=RAW_MATCH_IOU,
+                require_raw=REQUIRE_RAW_DETECTION,
+            )
+            if business_mgr is not None:
+                display_boxes = business_mgr.apply(tracker_boxes, img_w, img_h)
+            else:
+                display_boxes = tracker_boxes
+
             now = time.time()
             if DEBUG_DETECT and now - last_debug_print >= DEBUG_DETECT_INTERVAL:
+                biz_log = format_track_log(display_boxes) if business_mgr else "off"
                 print(
                     f"[yolo] raw={len(raw_boxes)} {format_track_log(raw_boxes)} | "
-                    f"track={len(tracked_boxes)} {format_track_log(tracked_boxes)} | "
-                    f"filter={target_classes or 'all'}"
+                    f"track={len(tracker_boxes)} {format_track_log(tracker_boxes)} | "
+                    f"biz={len(display_boxes)} {biz_log}"
                 )
                 last_debug_print = now
 
-            img_h, img_w = frame_bgr.shape[:2]
-            if kalman_mgr is not None and tracked_boxes:
-                display_boxes = kalman_mgr.apply(tracked_boxes, img_w, img_h)
+            if kalman_mgr is not None and display_boxes:
+                display_boxes = kalman_mgr.apply(display_boxes, img_w, img_h)
                 kalman_label = kalman_mgr.label
-            else:
-                display_boxes = tracked_boxes
-                if kalman_mgr is not None and not tracked_boxes:
-                    display_boxes = kalman_mgr.apply([], img_w, img_h)
+            elif kalman_mgr is not None:
+                kalman_mgr.reset([])
+                display_boxes = []
 
             raw_xyz = compute_boxes_xyz(display_boxes, depth_mm, fx, fy, cx, cy)
-            display_xyz = xyz_smoother.apply(raw_xyz)
+            if USE_BUSINESS_ID and isinstance(xyz_smoother, BusinessXYZSmoother):
+                display_xyz = xyz_smoother.apply(display_boxes, raw_xyz)
+            else:
+                display_xyz = xyz_smoother.apply(raw_xyz)
 
             now = time.time()
             if display_boxes and now - last_xyz_print >= XYZ_PRINT_INTERVAL:

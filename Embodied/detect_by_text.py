@@ -62,7 +62,7 @@ def sanitize_box(box: dict, img_w: int, img_h: int, min_size: int = 4) -> dict |
     if x2 - x1 < min_size or y2 - y1 < min_size:
         return None
     out = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
-    for key in ("track_id", "class_name", "class_id", "confidence"):
+    for key in ("track_id", "class_name", "class_id", "confidence", "business_id"):
         if key in box:
             out[key] = box[key]
     return out
