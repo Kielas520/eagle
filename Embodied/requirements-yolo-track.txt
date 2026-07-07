@@ -1,0 +1,19 @@
+# YOLO + DeepSORT/ByteTrack 可选依赖（locateanything conda 环境内安装）
+#
+# 安装：
+#   conda activate locateanything
+#   cd /home/bbncf305/eagle/Embodied
+#   pip install -r requirements-yolo-track.txt
+#
+# YOLO 权重（脚本中 YOLO_MODEL 参数）：
+#   推荐目录：/home/bbncf305/models/yolo/
+#   例：/home/bbncf305/models/yolo/yolov8n.pt
+#   短名 yolov8n.pt 首次运行由 Ultralytics 自动下载到 weights/ 或当前目录
+#   全局缓存配置：~/.config/Ultralytics/settings.yaml → weights_dir
+#
+# DeepSORT ReID 权重：随 deep-sort-realtime 包自带，无需单独下载
+
+ultralytics>=8.0.0
+deep-sort-realtime>=1.3.0
+supervision>=0.20.0
+numpy>=1.25,<2

@@ -104,10 +104,12 @@ class EagleRosPublisher:
             if xyz is None:
                 continue
             x, y, z = xyz
+            tid = box.get("track_id")
+            suffix = str(int(tid)) if tid is not None else str(i)
             obj = ObjectPose()
             obj.header.stamp = stamp
             obj.header.frame_id = self._frame_id
-            obj.item = f"{self._label}_{i}"
+            obj.item = f"{self._label}_{suffix}"
             obj.pose.position.x = float(x)
             obj.pose.position.y = float(y)
             obj.pose.position.z = float(z)

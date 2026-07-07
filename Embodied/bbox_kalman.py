@@ -26,6 +26,19 @@ def cxcywh_to_box(cx: float, cy: float, w: float, h: float) -> dict:
     return {"x1": cx - hw, "y1": cy - hh, "x2": cx + hw, "y2": cy + hh}
 
 
+_BOX_META_KEYS = ("track_id", "class_name", "class_id", "confidence")
+
+
+def _extract_box_meta(box: dict) -> dict:
+    return {k: box[k] for k in _BOX_META_KEYS if k in box}
+
+
+def _with_box_meta(box: dict, meta: dict) -> dict:
+    out = dict(box)
+    out.update(meta)
+    return out
+
+
 def box_iou(a: dict, b: dict) -> float:
     ax1, ay1, ax2, ay2 = a["x1"], a["y1"], a["x2"], a["y2"]
     bx1, by1, bx2, by2 = b["x1"], b["y1"], b["x2"], b["y2"]
@@ -58,6 +71,7 @@ class BBoxKalman2D:
         self.system_delay = 0.0
         self.frame_count = 1
         self.last_raw = np.array([cx, cy, w, h], dtype=np.float64)
+        self.meta = _extract_box_meta(box)
 
         self.x = np.array([cx, cy, w, h, 0.0, 0.0, 0.0, 0.0], dtype=np.float64)
         self.P = np.diag(
@@ -91,6 +105,7 @@ class BBoxKalman2D:
         cx, cy, w, h = box_to_cxcywh(box)
         z = np.array([cx, cy, w, h], dtype=np.float64)
         self.last_raw = z.copy()
+        self.meta = _extract_box_meta(box)
         self.frame_count += 1
 
         R = np.diag([r_pos**2, r_pos**2, r_size**2, r_size**2])
@@ -105,11 +120,11 @@ class BBoxKalman2D:
         return float(np.hypot(cx - self.x[0], cy - self.x[1]))
 
     def get_smoothed_box(self) -> dict:
-        return cxcywh_to_box(self.x[0], self.x[1], self.x[2], self.x[3])
+        return _with_box_meta(cxcywh_to_box(self.x[0], self.x[1], self.x[2], self.x[3]), self.meta)
 
     def get_future_box(self) -> dict:
         if self.frame_count < self.DETECTING_THRESHOLD:
-            return cxcywh_to_box(self.x[0], self.x[1], self.x[2], self.x[3])
+            return _with_box_meta(cxcywh_to_box(self.x[0], self.x[1], self.x[2], self.x[3]), self.meta)
 
         if self.predict_mode == "manual":
             t = self.manual_predict_time
@@ -121,14 +136,14 @@ class BBoxKalman2D:
             t = 0.0
 
         if t <= 0:
-            return cxcywh_to_box(self.x[0], self.x[1], self.x[2], self.x[3])
+            return _with_box_meta(cxcywh_to_box(self.x[0], self.x[1], self.x[2], self.x[3]), self.meta)
 
         # 用最新观测位置 + 滤波速度做前馈（比纯滤波状态更跟手）
         cx = self.last_raw[0] + self.x[4] * t
         cy = self.last_raw[1] + self.x[5] * t
         w = max(4.0, self.last_raw[2] + self.x[6] * t)
         h = max(4.0, self.last_raw[3] + self.x[7] * t)
-        return cxcywh_to_box(cx, cy, w, h)
+        return _with_box_meta(cxcywh_to_box(cx, cy, w, h), self.meta)
 
 
 class BBoxKalmanManager:
@@ -270,4 +285,8 @@ class BBoxKalmanManager:
             x2 = x1 + 4
         if y2 <= y1 + 4:
             y2 = y1 + 4
-        return {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
+        out = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
+        for k in _BOX_META_KEYS:
+            if k in box:
+                out[k] = box[k]
+        return out
