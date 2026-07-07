@@ -30,9 +30,13 @@ TrackerKind = Literal["deepsort", "bytetrack"]
 
 
 def box_display_label(box: dict) -> str:
-    """预览框标签：ID + 类别名。"""
-    tid = box.get("track_id")
+    """预览框标签：业务 ID + 类别名（优先 business_id）。"""
+    bid = box.get("business_id")
     cls = str(box.get("class_name") or "").strip()
+    if bid is not None:
+        head = f"#{int(bid)}"
+        return f"{head} {cls}".strip() if cls else head
+    tid = box.get("track_id")
     if tid is not None:
         head = f"ID:{int(tid)}"
         return f"{head} {cls}".strip() if cls else head
@@ -40,14 +44,18 @@ def box_display_label(box: dict) -> str:
 
 
 def format_track_log(boxes: list[dict]) -> str:
-    """跟踪调试：id + class。"""
+    """跟踪调试：business_id / track_id + class。"""
     if not boxes:
         return "none"
     parts = []
     for b in boxes:
+        bid = b.get("business_id")
         tid = b.get("track_id")
         cls = b.get("class_name", "?")
-        parts.append(f"id={tid if tid is not None else '?'}:{cls}")
+        if bid is not None:
+            parts.append(f"#{bid}(tid={tid}):{cls}" if tid is not None else f"#{bid}:{cls}")
+        else:
+            parts.append(f"id={tid if tid is not None else '?'}:{cls}")
     return "[" + ", ".join(parts) + "]"
 
 
@@ -56,11 +64,17 @@ def format_track_xyz_log(
     xyz_list: list[tuple[float, float, float] | None],
     box_center_fn,
 ) -> str:
-    """3D 调试：track id + XYZ + 像素中心。"""
+    """3D 调试：business_id + XYZ + 像素中心。"""
     parts = []
     for box, xyz in zip(boxes, xyz_list):
+        bid = box.get("business_id")
         tid = box.get("track_id")
-        label = f"id={int(tid)}" if tid is not None else f"#{len(parts) + 1}"
+        if bid is not None:
+            label = f"#{int(bid)}"
+        elif tid is not None:
+            label = f"id={int(tid)}"
+        else:
+            label = f"#{len(parts) + 1}"
         if xyz is None:
             parts.append(f"{label} n/a")
             continue
@@ -78,10 +92,45 @@ def _sanitize_box(box: dict, img_w: int, img_h: int, min_size: int = 4) -> dict 
     if x2 - x1 < min_size or y2 - y1 < min_size:
         return None
     out = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
-    for key in ("track_id", "class_id", "class_name", "confidence"):
+    for key in ("track_id", "class_id", "class_name", "confidence", "business_id"):
         if key in box:
             out[key] = box[key]
     return out
+
+
+def filter_tracks_by_raw(
+    tracked: list[dict],
+    raw: list[dict],
+    min_iou: float = 0.05,
+    require_raw: bool = True,
+) -> list[dict]:
+    """只保留与当前帧 YOLO 检测匹配的轨迹，离开视野（raw 为空）时立即清空。"""
+    if require_raw and not raw:
+        return []
+    if not tracked:
+        return []
+    if not raw:
+        return tracked
+
+    matched: list[dict] = []
+    for tbox in tracked:
+        best = 0.0
+        for rbox in raw:
+            ax1, ay1, ax2, ay2 = tbox["x1"], tbox["y1"], tbox["x2"], tbox["y2"]
+            bx1, by1, bx2, by2 = rbox["x1"], rbox["y1"], rbox["x2"], rbox["y2"]
+            ix1, iy1 = max(ax1, bx1), max(ay1, by1)
+            ix2, iy2 = min(ax2, bx2), min(ay2, by2)
+            iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
+            inter = iw * ih
+            if inter <= 0:
+                continue
+            area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
+            area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
+            union = area_a + area_b - inter
+            best = max(best, inter / union if union > 0 else 0.0)
+        if best >= min_iou:
+            matched.append(tbox)
+    return matched
 
 
 class BaseMultiTracker(ABC):

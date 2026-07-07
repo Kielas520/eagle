@@ -105,7 +105,10 @@ class EagleRosPublisher:
                 continue
             x, y, z = xyz
             tid = box.get("track_id")
-            suffix = str(int(tid)) if tid is not None else str(i)
+            bid = box.get("business_id")
+            suffix = str(int(bid)) if bid is not None else (
+                str(int(tid)) if tid is not None else str(i)
+            )
             obj = ObjectPose()
             obj.header.stamp = stamp
             obj.header.frame_id = self._frame_id

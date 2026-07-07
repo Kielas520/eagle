@@ -45,14 +45,13 @@
 # ── YOLO 检测 ───────────────────────────────────────────────────────────────
 
 # YOLO 权重路径（见上方说明）
-YOLO_MODEL = "/home/bbncf305/models/yolo/yolov8n.pt"
+YOLO_MODEL = "/home/bbncf305/models/yolo/yolov8s.pt"
 
-YOLO_CONF = 0.15
+YOLO_CONF = 0.12
 YOLO_IOU = 0.45
 YOLO_DEVICE = "cuda"
 YOLO_IMGSZ = 1280
 
-# COCO 第 64 类为 computer mouse；空字符串 = 不过滤全部 80 类
 TARGET_CLASSES = "mouse"
 
 DEBUG_DETECT = True
@@ -60,18 +59,27 @@ DEBUG_DETECT_INTERVAL = 1.0
 
 # ── 多目标跟踪器 ────────────────────────────────────────────────────────────
 
-# 跟踪器后端："bytetrack"（快，默认）| "deepsort"（ID 更稳，需 ReID）
 TRACKER = "bytetrack"
 
-# DeepSORT 参数（TRACKER="deepsort" 时生效）
-DEEPSORT_MAX_AGE = 30       # 轨迹丢失后保留帧数；30fps 下约 1 秒
-DEEPSORT_N_INIT = 3         # 新轨迹需连续命中帧数才确认，抑制单帧误检
-DEEPSORT_MAX_IOU = 0.7      # IoU 匹配阈值；越大关联越宽松
+DEEPSORT_MAX_AGE = 30
+DEEPSORT_N_INIT = 5
+DEEPSORT_MAX_IOU = 0.7
 
-# ByteTrack 参数（TRACKER="bytetrack" 时生效）
-BYTETRACK_THRESH = 0.2      # 高分检测阈值，高于此分参与首次匹配
-BYTETRACK_BUFFER = 30       # 丢失轨迹缓冲帧数（同 max_age 语义）
-BYTETRACK_MATCH = 0.8       # 二次匹配 IoU 阈值
+BYTETRACK_THRESH = 0.12
+BYTETRACK_BUFFER = 45
+BYTETRACK_MATCH = 0.85
+
+# ── 业务 ID（按进入视野顺序 1/2/…）──────────────────────────────────────────
+
+USE_BUSINESS_ID = True
+BUSINESS_MIN_HITS = 5
+BUSINESS_MIN_AREA = 400
+BUSINESS_MAX_TRACKS = 2
+BUSINESS_LOST_GRACE = 45
+
+REQUIRE_RAW_DETECTION = True
+RAW_MATCH_IOU = 0.05
+KALMAN_COAST_ON_EMPTY = False
 
 # ── Kinect 相机 ─────────────────────────────────────────────────────────────
 
@@ -117,7 +125,13 @@ from PIL import Image, ImageDraw, ImageFont
 from detect_kinect_live import TkLiveViewer, box_center, load_cjk_font, tkinter_available
 from detect_video import open_video_writer
 from kinect_utils import open_kinect
-from yolo_multitrack import YoloMultiTrackPipeline, box_display_label, format_track_log
+from business_track_manager import BusinessTrackManager
+from yolo_multitrack import (
+    YoloMultiTrackPipeline,
+    box_display_label,
+    filter_tracks_by_raw,
+    format_track_log,
+)
 
 
 def _parse_classes(text: str) -> list[str]:
@@ -232,9 +246,20 @@ def main() -> int:
             predict_mode=KALMAN_PREDICT_MODE,
             manual_predict_time=KALMAN_MANUAL_TIME,
             max_jump_px=KALMAN_MAX_JUMP_PX,
+            coast_timeout_sec=0.0 if not KALMAN_COAST_ON_EMPTY else 0.5,
         )
         kalman_label = kalman_mgr.label
 
+    business_mgr = (
+        BusinessTrackManager(
+            min_hits=BUSINESS_MIN_HITS,
+            min_area_px=BUSINESS_MIN_AREA,
+            max_tracks=BUSINESS_MAX_TRACKS,
+            lost_grace_frames=BUSINESS_LOST_GRACE,
+        )
+        if USE_BUSINESS_ID
+        else None
+    )
     last_debug_print = 0.0
 
     try:
@@ -258,23 +283,34 @@ def main() -> int:
             tracked_boxes, raw_boxes = pipeline.process(frame_bgr)
             detect_fps = 1.0 / max(1e-6, time.time() - t_det)
 
+            img_h, img_w = frame_bgr.shape[:2]
+            tracker_boxes = filter_tracks_by_raw(
+                tracked_boxes,
+                raw_boxes,
+                min_iou=RAW_MATCH_IOU,
+                require_raw=REQUIRE_RAW_DETECTION,
+            )
+            if business_mgr is not None:
+                display_boxes = business_mgr.apply(tracker_boxes, img_w, img_h)
+            else:
+                display_boxes = tracker_boxes
+
             now = time.time()
             if DEBUG_DETECT and now - last_debug_print >= DEBUG_DETECT_INTERVAL:
+                biz_log = format_track_log(display_boxes) if business_mgr else "off"
                 print(
                     f"[yolo] raw={len(raw_boxes)} {format_track_log(raw_boxes)} | "
-                    f"track={len(tracked_boxes)} {format_track_log(tracked_boxes)} | "
-                    f"filter={target_classes or 'all'}"
+                    f"track={len(tracker_boxes)} {format_track_log(tracker_boxes)} | "
+                    f"biz={len(display_boxes)} {biz_log}"
                 )
                 last_debug_print = now
 
-            img_h, img_w = frame_bgr.shape[:2]
-            if kalman_mgr is not None and tracked_boxes:
-                display_boxes = kalman_mgr.apply(tracked_boxes, img_w, img_h)
+            if kalman_mgr is not None and display_boxes:
+                display_boxes = kalman_mgr.apply(display_boxes, img_w, img_h)
                 kalman_label = kalman_mgr.label
-            else:
-                display_boxes = tracked_boxes
-                if kalman_mgr is not None and not tracked_boxes:
-                    display_boxes = kalman_mgr.apply([], img_w, img_h)
+            elif kalman_mgr is not None:
+                kalman_mgr.reset([])
+                display_boxes = []
 
             capture_count += 1
             dt = time.time() - t_fps

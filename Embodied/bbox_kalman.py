@@ -26,7 +26,7 @@ def cxcywh_to_box(cx: float, cy: float, w: float, h: float) -> dict:
     return {"x1": cx - hw, "y1": cy - hh, "x2": cx + hw, "y2": cy + hh}
 
 
-_BOX_META_KEYS = ("track_id", "class_name", "class_id", "confidence")
+_BOX_META_KEYS = ("track_id", "class_name", "class_id", "confidence", "business_id")
 
 
 def _extract_box_meta(box: dict) -> dict:
