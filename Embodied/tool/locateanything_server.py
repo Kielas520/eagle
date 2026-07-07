@@ -4,10 +4,11 @@
 启动示例：
     conda activate locateanything
     cd /path/to/Embodied
-    python locateanything_server.py
+    python tool/locateanything_server.py
 
 或：
-    uvicorn locateanything_server:app --host 0.0.0.0 --port 8765
+    cd /path/to/Embodied && python -m uvicorn tool.locateanything_server:app --host 0.0.0.0 --port 8765
+    （需先将 lib/ 加入 PYTHONPATH）
 """
 
 from __future__ import annotations
@@ -15,9 +16,15 @@ from __future__ import annotations
 import base64
 import io
 import os
+import sys
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal, Optional
+
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_ROOT / "lib"))
+import emb_path  # noqa: F401
 
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field

@@ -189,7 +189,7 @@ print(worker.ground_gui(img, "the search button", output_type="point")["answer"]
 print(worker.point(img, "the traffic light")["answer"])
 ```
 
-See [`locateanything_worker.py`](locateanything_worker.py) for the full worker API.
+See [`lib/locateanything_worker.py`](lib/locateanything_worker.py) for the full worker API.
 
 ## 🚀 Batch Inference Release
 

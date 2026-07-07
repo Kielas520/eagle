@@ -1,6 +1,6 @@
 # LocateAnything H100 远程服务部署与运维
 
-在 GPU 服务器（H100-02）上部署 `locateanything_server.py`，本机 Kinect 通过 HTTP 调用 VLM，本机 GPU 留给 OSTrack。
+在 GPU 服务器（H100-02）上部署 `tool/locateanything_server.py`，本机 Kinect 通过 HTTP 调用 VLM，本机 GPU 留给 OSTrack。
 
 相关：[SCRIPTS.md](SCRIPTS.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -11,7 +11,7 @@
 ```
 本机 (3090)                              H100 服务器 (111.4.242.8)
 ─────────────                            ─────────────────────────
-detect_kinect_live.py                    locateanything_server.py :8765
+run/detect_kinect_live.py                    tool/locateanything_server.py :8765
   Kinect 取流                              LocateAnything-3B (~6GB 显存)
   OSTrack 跟踪  ← 需要 ~/OSTrack           GPU 4（GPU 0–3 被 vLLM 占用）
   tkinter 预览
@@ -82,7 +82,7 @@ scp -P 42150 -r /home/bbncf305/eagle/Embodied \
   linzelong@111.4.242.8:~/eagle/
 ```
 
-服务器路径：`~/eagle/Embodied/`（含 `locateanything_server.py`、`shell/*.sh`）。
+服务器路径：`~/eagle/Embodied/`（含 `tool/locateanything_server.py`、`shell/*.sh`）。
 
 **模型**（服务器无法访问 HuggingFace 时，从本机传）：
 
@@ -211,7 +211,7 @@ ssh -p 42150 -L 8765:127.0.0.1:8765 linzelong@111.4.242.8 -N
 curl http://127.0.0.1:8765/health
 ```
 
-### 5.3 配置 `detect_kinect_live.py`
+### 5.3 配置 `run/detect_kinect_live.py`
 
 ```python
 VLM_BACKEND = "remote"
@@ -229,7 +229,7 @@ INFER_SCALE = 0.6
 ```bash
 conda activate locateanything
 cd /home/bbncf305/eagle/Embodied
-python detect_kinect_live.py
+python run/detect_kinect_live.py
 ```
 
 正常输出示例：
@@ -330,7 +330,7 @@ curl http://127.0.0.1:8765/health
 # 跑 Kinect
 conda activate locateanything
 cd ~/eagle/Embodied
-python detect_kinect_live.py
+python run/detect_kinect_live.py
 ```
 
 ### 日常流程
@@ -338,7 +338,7 @@ python detect_kinect_live.py
 ```
 1. 服务器：bash shell/start_locateanything_server.sh --bg  （长期可一直开着）
 2. 本机：  ssh -L 8765:127.0.0.1:8765 ... -N             （每次用 Kinect 前开）
-3. 本机：  python detect_kinect_live.py
+3. 本机：  python run/detect_kinect_live.py
 4. 用完：  本机 Ctrl+C 停 Kinect；隧道终端 Ctrl+C；服务器服务可继续后台跑
 ```
 
@@ -385,7 +385,7 @@ python detect_kinect_live.py
 
 | 路径 | 作用 |
 |------|------|
-| `locateanything_server.py` | FastAPI 服务入口 |
+| `tool/locateanything_server.py` | FastAPI 服务入口 |
 | `locateanything_client.py` | 本机 HTTP 客户端 |
 | `shell/deploy_locateanything_server.sh` | 首次部署（conda + 依赖 + 模型） |
 | `shell/start_locateanything_server.sh` | 启动（支持 `--bg`） |

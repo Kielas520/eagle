@@ -6,13 +6,13 @@
 直接运行：
     conda activate locateanything
     cd /home/bbncf305/eagle/Embodied
-    python detect_kinect_live_yolo.py
+    python run/detect_kinect_live_yolo.py
 
 首次使用短名权重（如 yolov8n.pt）时，Ultralytics 会自动从 GitHub 下载。
 """
 
 # =============================================================================
-# 用户配置 — 修改这里的参数，保存后直接 python detect_kinect_live_yolo.py 启动
+# 用户配置 — 修改这里的参数，保存后直接 python run/detect_kinect_live_yolo.py 启动
 # =============================================================================
 #
 # ── 权重 / 模型路径说明 ─────────────────────────────────────────────────────
@@ -115,8 +115,14 @@ NO_DISPLAY = False        # True = 无 GUI 后台运行
 # =============================================================================
 
 import sys
-import time
 from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_ROOT / "lib"))
+import emb_path  # noqa: F401
+from emb_path import ROOT
+
+import time
 
 import cv2
 import numpy as np

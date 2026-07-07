@@ -5,7 +5,7 @@ PID_FILE="${PID_FILE:-$HOME/la_server.pid}"
 
 if [[ ! -f "$PID_FILE" ]]; then
   echo "未找到 $PID_FILE，尝试 pkill ..."
-  pkill -f "locateanything_server.py" && echo "已停止" || echo "没有运行中的服务"
+  pkill -f "tool/locateanything_server.py" && echo "已停止" || echo "没有运行中的服务"
   exit 0
 fi
 

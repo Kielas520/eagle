@@ -14,7 +14,7 @@ CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-4}"
 LA_MODEL_PATH="${LA_MODEL_PATH:-/home/linzelong/models}"
 LA_PORT="${LA_PORT:-8765}"
 LA_HOST="${LA_HOST:-0.0.0.0}"
-# API 鉴权密钥：本机 detect_kinect_live.py 的 VLM_API_KEY 必须与此一致
+# API 鉴权密钥：本机 run/detect_kinect_live.py 的 VLM_API_KEY 必须与此一致
 LA_API_KEY="${LA_API_KEY:-95e4061b9f576f0b32238bb94bc06bfa}"
 CONDA_ENV="${CONDA_ENV:-locateanything}"
 REPO_DIR="${REPO_DIR:-$HOME/eagle/Embodied}"
@@ -35,7 +35,7 @@ if [[ "${1:-}" == "--bg" ]]; then
     echo "停止: bash shell/stop_locateanything_server.sh"
     exit 0
   fi
-  nohup python locateanything_server.py > "$LOG_FILE" 2>&1 &
+  nohup python tool/locateanything_server.py > "$LOG_FILE" 2>&1 &
   echo $! > "$PID_FILE"
   echo "后台启动 pid=$(cat "$PID_FILE")"
   echo "日志: tail -f $LOG_FILE"
@@ -45,4 +45,4 @@ fi
 
 echo "GPU=$CUDA_VISIBLE_DEVICES  model=$LA_MODEL_PATH  port=$LA_PORT"
 echo "前台运行 (Ctrl+C 停止)；后台请用: bash shell/start_locateanything_server.sh --bg"
-python locateanything_server.py
+python tool/locateanything_server.py

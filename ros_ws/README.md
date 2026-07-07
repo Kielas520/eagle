@@ -18,7 +18,7 @@ ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
 conda activate locateanything
 source ~/eagle/ros_ws/setup_eagle_ros.sh
 cd ~/eagle/Embodied
-python detect_kinect_live_3d.py --ros
+python run/detect_kinect_live_3d.py --ros
 ```
 
 环境检查：`bash ~/eagle/ros_ws/scripts/check_env.sh`

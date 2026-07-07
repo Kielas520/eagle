@@ -4,10 +4,10 @@
 直接运行：
     conda activate locateanything
     cd /home/bbncf305/eagle/Embodied
-    python record_kinect.py
+    python tool/record_kinect.py
 
-录完可用于 detect_video.py 离线检测：
-    python detect_video.py --video examples/kinect_xxx.mp4 --text 鼠标 --infer-every 3
+录完可用于 tool/detect_video.py 离线检测：
+    python tool/detect_video.py --video examples/kinect_xxx.mp4 --text 鼠标 --infer-every 3
 """
 
 # =============================================================================
@@ -47,10 +47,16 @@ SAVE_PREVIEW_JPG = True
 
 import os
 import sys
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_ROOT / "lib"))
+import emb_path  # noqa: F401
+from emb_path import ROOT
+
 import time
 import tkinter as tk
 from datetime import datetime
-from pathlib import Path
 
 import cv2
 import numpy as np
@@ -59,7 +65,7 @@ from PIL import Image, ImageTk
 from detect_video import open_video_writer
 from kinect_utils import open_kinect
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = ROOT
 
 
 def tkinter_available() -> bool:
@@ -219,7 +225,7 @@ def main() -> int:
 
     print(f"Done: {frame_count} frames, {elapsed:.1f}s, avg {frame_count / elapsed:.1f} fps")
     print(f"Saved: {output_path}")
-    print(f"Detect: python detect_video.py --video {output_path} --text 鼠标 --infer-every 3")
+    print(f"Detect: python tool/detect_video.py --video {output_path} --text 鼠标 --infer-every 3")
     return 0
 
 

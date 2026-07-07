@@ -6,10 +6,10 @@
 
 ## 1. 架构概览
 
-与 Magpie 不同，Eagle 当前阶段**不依赖** `azure_kinect_ros_driver`：Kinect 仍由 `pyk4a` 直接取流（`detect_kinect_live_3d.py`），仅将结果发布为 ROS Topic。
+与 Magpie 不同，Eagle 当前阶段**不依赖** `azure_kinect_ros_driver`：Kinect 仍由 `pyk4a` 直接取流（`run/detect_kinect_live_3d.py`），仅将结果发布为 ROS Topic。
 
 ```
-detect_kinect_live_3d.py --ros
+run/detect_kinect_live_3d.py --ros
     │ pyk4a 取流 + VLM + OSTrack + 深度反投影
     ├─► /eagle/object_pose          (eagle_interfaces/ObjectPoseArray)
     ├─► /eagle/debug_image          (sensor_msgs/Image，带框标注)
@@ -95,7 +95,7 @@ conda activate locateanything
 cd ~/eagle/Embodied
 
 # 先按 SCRIPTS.md 修改脚本顶部配置（TEXT、MODEL_PATH 等）
-python detect_kinect_live_3d.py --ros
+python run/detect_kinect_live_3d.py --ros
 ```
 
 ### 终端 3：检查 Topic（可选）
@@ -200,7 +200,7 @@ ros_ws/src/
 | 现象 | 原因 | 解决 |
 |------|------|------|
 | `--ros` 报 ImportError | 未 source ROS2 | `source /opt/ros/humble/setup.bash` |
-| RViz 无 Marker | 感知节点未运行 | 确认 `detect_kinect_live_3d.py --ros` 在跑 |
+| RViz 无 Marker | 感知节点未运行 | 确认 `run/detect_kinect_live_3d.py --ros` 在跑 |
 | RViz Fixed Frame 报红 | TF 未发布 | 确认 launch 中 `camera_static_tf_node` 已启动 |
 | 球体位置不对 | 深度无效 | 检查 Kinect 深度对齐；调 `DEPTH_ROI_SHRINK` |
 | 节点互相看不到 | DOMAIN ID 不一致 | 各终端 `echo $ROS_DOMAIN_ID` 保持一致 |
@@ -210,7 +210,7 @@ ros_ws/src/
 
 ## 9. 相关文档
 
-- [SCRIPTS.md](SCRIPTS.md) — `detect_kinect_live_3d.py` 参数说明
+- [SCRIPTS.md](SCRIPTS.md) — `run/detect_kinect_live_3d.py` 参数说明
 - [ARCHITECTURE.md](ARCHITECTURE.md) — 系统架构与数据流
 - [SERVER_DEPLOY.md](SERVER_DEPLOY.md) — 远程 VLM 服务部署
 - [Magpie bringup 指南](/home/bbncf305/Magpie/docs/startup/bringup.md) — 完整机械臂管线参考

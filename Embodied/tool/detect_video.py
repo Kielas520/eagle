@@ -7,13 +7,13 @@
 直接运行（无需命令行参数）：
     conda activate locateanything
     cd /home/bbncf305/eagle/Embodied
-    python detect_video.py
+    python tool/detect_video.py
 
 修改下方 ===== 用户配置 ===== 区域的参数即可。
 """
 
 # =============================================================================
-# 用户配置 — 修改这里的参数，保存后直接 python detect_video.py 启动
+# 用户配置 — 修改这里的参数，保存后直接 python tool/detect_video.py 启动
 # =============================================================================
 
 # 检测目标文字（自然语言描述，支持中文，如 "快递盒"）
@@ -28,7 +28,7 @@ MODE = "phrase"
 # LocateAnything 模型目录
 MODEL_PATH = "/home/bbncf305/models/LocateAnything-3B"
 
-# 输入 MP4 路径（相对路径基于本脚本所在目录）
+# 输入 MP4 路径（相对路径基于 Embodied/ 根目录）
 VIDEO = "examples/package.mp4"
 
 # 输出 MP4 路径；None 表示自动命名为 <原文件名>_detected.mp4
@@ -63,8 +63,14 @@ import json
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_ROOT / "lib"))
+import emb_path  # noqa: F401
+from emb_path import ROOT
+
+import time
 
 import cv2
 import numpy as np
@@ -199,7 +205,7 @@ def main() -> int:
         print("INFER_EVERY must be >= 1", file=sys.stderr)
         return 1
     if not video_path.is_absolute():
-        video_path = Path(__file__).resolve().parent / video_path
+        video_path = ROOT / video_path
     if not video_path.exists():
         print(f"Video not found: {video_path}", file=sys.stderr)
         return 1

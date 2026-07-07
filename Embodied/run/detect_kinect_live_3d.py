@@ -4,7 +4,7 @@
 直接运行：
     conda activate locateanything
     cd /home/bbncf305/eagle/Embodied
-    python detect_kinect_live_3d.py
+    python run/detect_kinect_live_3d.py
 
 ROS2 + RViz（Ubuntu 22.04 + Humble）：
     # 终端 1：RViz 可视化
@@ -15,14 +15,14 @@ ROS2 + RViz（Ubuntu 22.04 + Humble）：
     conda activate locateanything
     source ~/eagle/ros_ws/setup_eagle_ros.sh
     cd ~/eagle/Embodied
-    python detect_kinect_live_3d.py --ros
+    python run/detect_kinect_live_3d.py --ros
 
 输出坐标为相机光学系（米）：+X 右、+Y 下、+Z 前（camera_color_optical_frame）。
 RViz 中 world 坐标系原点在地面（相机下方 0.9m），由 viz 节点自动转换显示。
 """
 
 # =============================================================================
-# 用户配置 — 修改这里的参数，保存后直接 python detect_kinect_live_3d.py 启动
+# 用户配置 — 修改这里的参数，保存后直接 python run/detect_kinect_live_3d.py 启动
 # =============================================================================
 
 # 检测目标文字（自然语言描述，支持中文）
@@ -124,8 +124,14 @@ VERBOSE_MODEL = False
 import argparse
 import os
 import sys
-import time
 from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_ROOT / "lib"))
+import emb_path  # noqa: F401
+from emb_path import ROOT
+
+import time
 
 import cv2
 import numpy as np

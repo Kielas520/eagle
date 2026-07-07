@@ -4,13 +4,13 @@
 直接运行（无需命令行参数）：
     conda activate locateanything
     cd /home/bbncf305/eagle/Embodied
-    python detect_kinect_live.py
+    python run/detect_kinect_live.py
 
 修改下方 ===== 用户配置 ===== 区域的参数即可。
 """
 
 # =============================================================================
-# 用户配置 — 修改这里的参数，保存后直接 python detect_kinect_live.py 启动
+# 用户配置 — 修改这里的参数，保存后直接 python run/detect_kinect_live.py 启动
 # =============================================================================
 
 # 检测目标文字（自然语言描述，支持中文）
@@ -104,10 +104,15 @@ VERBOSE_MODEL = False
 import copy
 import os
 import sys
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_ROOT / "lib"))
+import emb_path  # noqa: F401
+from emb_path import ROOT
 import threading
 import time
 import tkinter as tk
-from pathlib import Path
 
 import cv2
 import numpy as np
