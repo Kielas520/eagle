@@ -2,6 +2,40 @@
 
 本目录下的 Kinect + LocateAnything 推理脚本说明。工作目录均为 `Embodied/`。
 
+## 目录结构
+
+```
+Embodied/
+├── run/          # 实时检测入口（Kinect 在线）
+│   ├── detect_kinect_live.py
+│   ├── detect_kinect_live_3d.py
+│   ├── detect_kinect_live_yolo.py
+│   └── detect_kinect_live_yolo_3d.py
+├── tool/         # 辅助工具（录制、离线检测、抽帧、训练、HTTP 服务）
+│   ├── record_kinect.py
+│   ├── detect_video.py
+│   ├── detect_by_text.py
+│   ├── export_video_frames.py
+│   ├── download_yolo_weights.py
+│   ├── locateanything_server.py
+│   └── train_yolo_mouse.sh
+├── lib/          # 共享库（被 run/、tool/ 引用）
+│   ├── emb_path.py
+│   ├── yolo_multitrack.py
+│   ├── bbox_kalman.py
+│   ├── business_track_manager.py
+│   ├── kinect_utils.py
+│   ├── kinect_depth_utils.py
+│   ├── ros_publisher.py
+│   ├── locateanything_worker.py
+│   └── ...
+├── datasets/     # YOLO 数据集配置
+├── document/     # 文档
+└── shell/        # 服务部署脚本
+```
+
+所有 `.py` 均在子目录内；工作目录固定为 `Embodied/`，`run/` 与 `tool/` 脚本启动时会自动加载 `lib/emb_path.py` 配置 import 路径。
+
 ## 环境准备
 
 ```bash
@@ -19,7 +53,7 @@ cd /home/bbncf305/eagle/Embodied
 | 实时追踪 | `ostrack_tracker_manager.py`（Magpie OSTrack 封装） |
 | 2D 前馈 | `bbox_kalman.py`（可选，预览框打提前量） |
 
-**日常运行 `detect_kinect_live.py` / `detect_video.py` 无需设置 `PYTHONPATH`。**
+**日常运行 `run/detect_kinect_live.py` / `tool/detect_video.py` 无需设置 `PYTHONPATH`。**
 
 可选：启用 `la_flash` 批量推理时：
 
@@ -34,16 +68,16 @@ export PYTHONPATH=/home/bbncf305/models/LocateAnything-3B:$PYTHONPATH
 ```
 Kinect 录制 → 离线检测（效果最接近官方 Demo）
      │                    │
-record_kinect.py    detect_video.py
+tool/record_kinect.py    tool/detect_video.py
      │                    │
      └──── MP4 ───────────┘
 
 实时预览（三层：VLM + 追踪 + 卡尔曼前馈）
-detect_kinect_live.py
+run/detect_kinect_live.py
      VLM (~300ms) → OSTrack (~7ms/帧) → Kalman 前馈（可选）
 
 备选实时预览（YOLO + 多目标跟踪，不依赖 VLM）
-detect_kinect_live_yolo.py / detect_kinect_live_yolo_3d.py
+run/detect_kinect_live_yolo.py / run/detect_kinect_live_yolo_3d.py
      YOLO (~5–15ms) → ByteTrack/DeepSORT → Kalman 前馈（可选）→ 深度 3D（3d 版）
 ```
 
@@ -56,18 +90,23 @@ detect_kinect_live_yolo.py / detect_kinect_live_yolo_3d.py
 
 | 脚本 | 用途 | 参数方式 |
 |------|------|----------|
-| `detect_by_text.py` | 单张图片 + 文字 → 检测框 | 命令行 |
-| `detect_video.py` | MP4 离线逐帧/隔帧检测 → 带框视频 | 命令行 |
-| `record_kinect.py` | Kinect 彩色流录制 MP4 | 文件顶部配置 |
-| `detect_kinect_live.py` | Kinect 实时取流 + VLM + 追踪 + 预览 | 文件顶部配置 |
-| `detect_kinect_live_3d.py` | Kinect 实时 3D（VLM + 追踪 + 深度 + ROS） | 文件顶部配置 + `--ros` |
-| `detect_kinect_live_yolo.py` | Kinect 实时 YOLO + ByteTrack/DeepSORT（2D） | 文件顶部配置 |
-| `detect_kinect_live_yolo_3d.py` | Kinect 实时 YOLO + 跟踪 + 深度 3D + ROS | 文件顶部配置 + `--ros` |
-| `yolo_multitrack.py` | YOLO 检测 + DeepSORT/ByteTrack 封装 | 库 |
+| `tool/detect_by_text.py` | 单张图片 + 文字 → 检测框 | 命令行 |
+| `tool/detect_video.py` | MP4 离线逐帧/隔帧检测 → 带框视频 | 命令行 |
+| `tool/record_kinect.py` | Kinect 彩色流录制 MP4 | 文件顶部配置 |
+| `run/detect_kinect_live.py` | Kinect 实时取流 + VLM + 追踪 + 预览 | 文件顶部配置 |
+| `run/detect_kinect_live_3d.py` | Kinect 实时 3D（VLM + 追踪 + 深度 + ROS） | 文件顶部配置 + `--ros` |
+| `run/detect_kinect_live_yolo.py` | Kinect 实时 YOLO + ByteTrack/DeepSORT（2D） | 文件顶部配置 |
+| `run/detect_kinect_live_yolo_3d.py` | Kinect 实时 YOLO + 跟踪 + 深度 3D + ROS | 文件顶部配置 + `--ros` |
+| `lib/yolo_multitrack.py` | YOLO 检测 + DeepSORT/ByteTrack 封装 | 库 |
 | `requirements-yolo-track.txt` | YOLO 跟踪管线可选依赖 | pip install |
-| `ostrack_tracker_manager.py` | OSTrack 追踪器封装（被 live 脚本引用） | 库 |
-| `bbox_kalman.py` | 2D 框卡尔曼前馈（被 live 脚本引用） | 库 |
-| `locateanything_worker.py` | Worker API 示例（含 batch 模式） | 直接运行看 demo |
+| `tool/export_video_frames.py` | MP4 抽帧用于 YOLO 标注 | 命令行 |
+| `datasets/mouse/data.yaml` | 鼠标检测数据集配置模板 | 编辑 path |
+| `tool/train_yolo_mouse.sh` | YOLO 微调训练脚本 | bash |
+| `document/YOLO_TRAIN.md` | **数据集采集与训练完整指南** | 文档 |
+| `lib/ostrack_tracker_manager.py` | OSTrack 追踪器封装（被 live 脚本引用） | 库 |
+| `lib/bbox_kalman.py` | 2D 框卡尔曼前馈（被 live 脚本引用） | 库 |
+| `lib/locateanything_worker.py` | Worker API 示例（含 batch 模式） | 直接运行看 demo |
+| `tool/locateanything_server.py` | LocateAnything HTTP 服务（远程 VLM） | 命令行 / shell |
 
 ---
 
@@ -76,7 +115,7 @@ detect_kinect_live_yolo.py / detect_kinect_live_yolo_3d.py
 无需相机，快速验证模型与查询词。
 
 ```bash
-python detect_by_text.py \
+python tool/detect_by_text.py \
   --image /path/to/image.jpg \
   --text "鼠标" \
   --mode phrase \
@@ -101,7 +140,7 @@ python detect_by_text.py \
 
 ```bash
 # 基本用法
-python detect_video.py \
+python tool/detect_video.py \
   --video examples/kinect_20250630_120000.mp4 \
   --text "鼠标" \
   --mode phrase \
@@ -109,7 +148,7 @@ python detect_video.py \
   --verbose-model
 
 # 指定输出
-python detect_video.py \
+python tool/detect_video.py \
   --video examples/shubiao.mp4 \
   --text mouse \
   --output examples/shubiao_out.mp4 \
@@ -141,7 +180,7 @@ python detect_video.py \
 修改文件顶部 **用户配置** 后直接运行：
 
 ```bash
-python record_kinect.py
+python tool/record_kinect.py
 ```
 
 常用配置项：
@@ -166,7 +205,7 @@ python record_kinect.py
 ```bash
 conda activate locateanything
 cd /home/bbncf305/eagle/Embodied
-python detect_kinect_live.py
+python run/detect_kinect_live.py
 ```
 
 ### 实时链路
@@ -247,10 +286,11 @@ cap 29.8 fps | infer 3.2 fps | boxes 1 (OSTrack+KF183ms)
 
 ## locateanything_worker.py — Worker API
 
-作为库在其他脚本中引用，或直接运行查看示例：
+库文件：`lib/locateanything_worker.py`。作为库被 `run/`、`tool/` 引用，演示运行：
 
 ```bash
-python locateanything_worker.py
+cd Embodied
+PYTHONPATH=lib python lib/locateanything_worker.py
 ```
 
 Python 调用（标准路径，实时/单帧）：
@@ -297,7 +337,7 @@ results = worker.detect_batch([(img, ["person", "car"])])
 
 - 实时跟手：`TRACKER=ostrack` + `USE_KALMAN=True`
 - 仅 VLM 调试：`TRACKER=none`，`USE_KALMAN=True` 且 `KALMAN_MANUAL_TIME=0.3`
-- 离线成片：`record_kinect.py` → `detect_video.py --infer-every 3`
+- 离线成片：`tool/record_kinect.py` → `tool/detect_video.py --infer-every 3`
 - 精度优先：提高 `INFER_SCALE` 或减小 `INFER_EVERY`
 
 ---
@@ -347,13 +387,13 @@ yolo export model=yolov8n.pt  # 或首次 python 脚本自动下载后复制到�
 
 ```bash
 # 2D 实时预览
-python detect_kinect_live_yolo.py
+python run/detect_kinect_live_yolo.py
 
-# 3D + ROS（与 detect_kinect_live_3d.py 共用 RViz launch）
-python detect_kinect_live_yolo_3d.py --ros
+# 3D + ROS（与 run/detect_kinect_live_3d.py 共用 RViz launch）
+python run/detect_kinect_live_yolo_3d.py --ros
 ```
 
-参数均在脚本顶部「用户配置」区修改（无命令行参数，与 `detect_kinect_live.py` 风格一致）。
+参数均在脚本顶部「用户配置」区修改（无命令行参数，与 `run/detect_kinect_live.py` 风格一致）。
 
 ### 参数一览
 
@@ -395,7 +435,7 @@ python detect_kinect_live_yolo_3d.py --ros
 | `DEPTH_PERCENTILE` | `10.0` | 深度分位数，越小越取前表面 |
 | `XYZ_SMOOTH_ALPHA` | `0.3` | XYZ 低通平滑系数 |
 
-> **注意**：COCO 80 类不含「鼠标」。跟踪鼠标等开放词汇目标请继续用 VLM 管线，或换自训练 YOLO 权重。
+> **注意**：COCO 80 类虽含 `mouse`，但在你的 Kinect 场景下精度有限。自训练流程见 **[YOLO_TRAIN.md](YOLO_TRAIN.md)**。
 
 ### 选型对比
 

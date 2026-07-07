@@ -52,10 +52,11 @@ eagle/
 └── Embodied/              # LocateAnything（ECCV 2026）
     ├── eaglevl/           # 模型实现
     ├── evaluation/        # 评测工具
+    ├── run/               # ★ 实时检测入口
+    ├── tool/              # ★ 辅助工具与 HTTP 服务
+    ├── lib/               # ★ 共享库（Worker、Kinect、YOLO 等）
     ├── shell/             # ★ 部署与服务脚本（本仓库扩展）
     ├── document/          # ★ 中文技术文档（本仓库扩展）
-    ├── detect_*.py        # ★ 检测与 Kinect 应用脚本
-    ├── locateanything_server.py  # ★ 远程 VLM HTTP 服务
     └── README.md
 ```
 
@@ -98,7 +99,7 @@ pip install -e .
 # 将 LocateAnything-3B 放到本地，例如 /path/to/models/LocateAnything-3B
 
 # 单图检测验证
-python detect_by_text.py \
+python tool/detect_by_text.py \
   --image /path/to/image.jpg \
   --text "鼠标" \
   --mode phrase \
@@ -114,10 +115,10 @@ cd Embodied
 conda activate locateanything
 
 # 步骤 1：录制 Kinect 彩色流
-python record_kinect.py          # 输出 examples/kinect_YYYYMMDD_HHMMSS.mp4
+python tool/record_kinect.py          # 输出 examples/kinect_YYYYMMDD_HHMMSS.mp4
 
 # 步骤 2：离线逐帧/隔帧检测
-python detect_video.py \
+python tool/detect_video.py \
   --video examples/kinect_20250630_120000.mp4 \
   --text "鼠标" \
   --mode phrase \
@@ -129,7 +130,7 @@ python detect_video.py \
 ```bash
 cd Embodied
 conda activate locateanything
-python detect_kinect_live.py     # 参数在文件顶部配置区修改
+python run/detect_kinect_live.py     # 参数在文件顶部配置区修改
 ```
 
 实时链路架构：
@@ -152,8 +153,8 @@ cd Embodied
 conda activate locateanything
 pip install -r requirements-yolo-track.txt   # 首次
 
-python detect_kinect_live_yolo.py              # 2D
-python detect_kinect_live_yolo_3d.py --ros     # 3D + ROS
+python run/detect_kinect_live_yolo.py              # 2D
+python run/detect_kinect_live_yolo_3d.py --ros     # 3D + ROS
 ```
 
 YOLO 权重推荐放在 `/home/bbncf305/models/yolo/`（与 LocateAnything 同级），在脚本顶部修改 `YOLO_MODEL`。详见 **[Embodied/document/SCRIPTS.md](Embodied/document/SCRIPTS.md)** 的 YOLO 管线章节。
@@ -169,7 +170,7 @@ bash shell/deploy_locateanything_server.sh    # 首次部署
 bash shell/start_locateanything_server.sh     # 启动服务（端口 8765）
 
 # 本机端（3090 + Kinect）
-# 建立 SSH 隧道后，detect_kinect_live.py 通过 HTTP 调用远程 VLM
+# 建立 SSH 隧道后，run/detect_kinect_live.py 通过 HTTP 调用远程 VLM
 ssh -p 42150 -L 8765:127.0.0.1:8765 user@server -N
 ```
 
@@ -207,12 +208,12 @@ pip install -e .
 
 | 脚本 | 用途 |
 |------|------|
-| `detect_by_text.py` | 单张图片 + 文字查询 → 检测框 |
-| `detect_video.py` | MP4 离线逐帧/隔帧检测 → 带框视频 |
-| `record_kinect.py` | Azure Kinect DK 彩色流录制 |
-| `detect_kinect_live.py` | Kinect 实时取流 + VLM + OSTrack + 预览 |
-| `locateanything_server.py` | HTTP API 服务，供远程客户端调用 |
-| `locateanything_worker.py` | Worker 封装，支持单帧与 batch 推理 |
+| `tool/detect_by_text.py` | 单张图片 + 文字查询 → 检测框 |
+| `tool/detect_video.py` | MP4 离线逐帧/隔帧检测 → 带框视频 |
+| `tool/record_kinect.py` | Azure Kinect DK 彩色流录制 |
+| `run/detect_kinect_live.py` | Kinect 实时取流 + VLM + OSTrack + 预览 |
+| `tool/locateanything_server.py` | HTTP API 服务，供远程客户端调用 |
+| `lib/locateanything_worker.py` | Worker 封装，支持单帧与 batch 推理 |
 
 ### 部署脚本（`Embodied/shell/`）
 
@@ -272,7 +273,7 @@ pip install -e .
           ┌────────────────────────┼────────────────────────┐
           ▼                        ▼                        ▼
    单图/视频验证            Kinect 离线成片           Kinect 实时预览
- detect_by_text.py    record → detect_video.py    detect_kinect_live.py
+ tool/detect_by_text.py    tool/record → tool/detect_video.py    run/detect_kinect_live.py
           │                        │                        │
           └────────────────────────┼────────────────────────┘
                                    │

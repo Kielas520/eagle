@@ -1,4 +1,4 @@
-"""ROS2 话题发布封装，供 detect_kinect_live_3d.py 使用（参考 Magpie topic 约定）。
+"""ROS2 话题发布封装，供 run/detect_kinect_live_3d.py 使用（参考 Magpie topic 约定）。
 
 发布 Topic:
   /eagle/object_pose          eagle_interfaces/ObjectPoseArray
@@ -34,7 +34,7 @@ except ImportError:
 
 
 class EagleRosPublisher:
-    """在 detect_kinect_live_3d 主循环中调用 publish() 即可。"""
+    """在 run/detect_kinect_live_3d 主循环中调用 publish() 即可。"""
 
     def __init__(
         self,

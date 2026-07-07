@@ -7,14 +7,14 @@
 set -euo pipefail
 
 # 自动识别代码目录（兼容 scp 到 ~/eagle 或 ~/eagle/Embodied）
-if [[ -f "${REPO_DIR:-}/locateanything_server.py" ]]; then
+if [[ -f "${REPO_DIR:-}/tool/locateanything_server.py" ]]; then
   :
-elif [[ -f "$HOME/eagle/Embodied/locateanything_server.py" ]]; then
+elif [[ -f "$HOME/eagle/Embodied/tool/locateanything_server.py" ]]; then
   REPO_DIR="$HOME/eagle/Embodied"
-elif [[ -f "$HOME/eagle/locateanything_server.py" ]]; then
+elif [[ -f "$HOME/eagle/tool/locateanything_server.py" ]]; then
   REPO_DIR="$HOME/eagle"
 else
-  echo "找不到 locateanything_server.py"
+  echo "找不到 tool/locateanything_server.py"
   echo "请先 scp 上传代码到 ~/eagle 或 ~/eagle/Embodied"
   exit 1
 fi
@@ -100,10 +100,10 @@ echo "export CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES"
 echo "export LA_MODEL_PATH=$MODEL_DIR"
 echo "export LA_PORT=$LA_PORT"
 echo "export LA_API_KEY=\$(openssl rand -hex 16)   # 或沿用已有 key"
-echo "python locateanything_server.py"
+echo "python tool/locateanything_server.py"
 echo ""
 echo "健康检查: curl http://127.0.0.1:${LA_PORT}/health"
 echo ""
 echo "后台运行:"
 echo "  nohup env CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES LA_MODEL_PATH=$MODEL_DIR LA_PORT=$LA_PORT LA_API_KEY=\$LA_API_KEY \\"
-echo "    python locateanything_server.py > ~/la_server.log 2>&1 &"
+echo "    python tool/locateanything_server.py > ~/la_server.log 2>&1 &"

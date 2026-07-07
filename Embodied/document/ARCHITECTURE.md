@@ -12,28 +12,26 @@ Embodied 目录下 Kinect + LocateAnything 本地推理的整体结构、模块�
 
 | 链路 | 入口脚本 | 特点 |
 |------|----------|------|
-| **离线成片** | `record_kinect.py` → `detect_video.py` | 效果最接近官方 Demo，不受实时延迟约束 |
-| **实时预览（VLM）** | `detect_kinect_live.py` / `detect_kinect_live_3d.py` | Kinect + LocateAnything + OSTrack |
-| **实时预览（YOLO）** | `detect_kinect_live_yolo.py` / `detect_kinect_live_yolo_3d.py` | Kinect + YOLO + ByteTrack/DeepSORT，无 VLM |
+| **离线成片** | `tool/record_kinect.py` → `tool/detect_video.py` | 效果最接近官方 Demo，不受实时延迟约束 |
+| **实时预览（VLM）** | `run/detect_kinect_live.py` / `run/detect_kinect_live_3d.py` | Kinect + LocateAnything + OSTrack |
+| **实时预览（YOLO）** | `run/detect_kinect_live_yolo.py` / `run/detect_kinect_live_yolo_3d.py` | Kinect + YOLO + ByteTrack/DeepSORT，无 VLM |
 
-辅助脚本：`detect_by_text.py`（单图验证）、`locateanything_worker.py`（Worker API）。
+辅助脚本：`tool/detect_by_text.py`（单图验证）、`lib/locateanything_worker.py`（Worker API）、`tool/locateanything_server.py`（HTTP 服务）。
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                        Embodied/                                │
 ├─────────────────────────────────────────────────────────────────┤
-│  应用层                                                          │
-│    detect_kinect_live.py   detect_video.py   record_kinect.py   │
-│    detect_by_text.py                                              │
+│  run/ — 实时检测入口                                             │
+│    detect_kinect_live*.py                                        │
 ├─────────────────────────────────────────────────────────────────┤
-│  推理 / 追踪层                                                    │
-│    locateanything_worker.py  ← LocateAnything-3B (VLM)           │
-│    ostrack_tracker_manager.py ← OSTrack ViT (可选)               │
-│    yolo_multitrack.py         ← YOLO + ByteTrack/DeepSORT (备选) │
-│    bbox_kalman.py             ← 2D Kalman 前馈 (可选)            │
+│  tool/ — 辅助工具                                                │
+│    record_kinect.py  detect_video.py  detect_by_text.py         │
+│    locateanything_server.py                                      │
 ├─────────────────────────────────────────────────────────────────┤
-│  设备 / 工具层                                                    │
-│    kinect_utils.py   detect_video.infer_boxes / open_video_writer│
+│  lib/ — 共享库                                                   │
+│    locateanything_worker.py  ostrack_tracker_manager.py         │
+│    yolo_multitrack.py  bbox_kalman.py  kinect_utils.py          │
 ├─────────────────────────────────────────────────────────────────┤
 │  外部依赖                                                         │
 │    Azure Kinect (pyk4a) · PyTorch · flash-attn · OSTrack 仓库     │
@@ -329,22 +327,22 @@ detect_kinect_live.py 顶部配置
 ## 9. 文件依赖图
 
 ```
-detect_kinect_live.py
-├── kinect_utils.py          (Kinect)
-├── detect_video.py          (infer_boxes, open_video_writer)
-├── locateanything_worker.py (VLM)
-├── ostrack_tracker_manager.py  [TRACKER=ostrack]
+run/detect_kinect_live.py
+├── lib/kinect_utils.py          (Kinect)
+├── tool/detect_video.py         (infer_boxes, open_video_writer)
+├── lib/locateanything_worker.py (VLM)
+├── lib/ostrack_tracker_manager.py  [TRACKER=ostrack]
 │   └── Magpie/tracking_pkg/core/ostrack_tracker.py
 │       └── ~/OSTrack/
-└── bbox_kalman.py           [USE_KALMAN]
+└── lib/bbox_kalman.py           [USE_KALMAN]
 
-detect_video.py
-├── detect_by_text.py        (draw_boxes)
-└── locateanything_worker.py
+tool/detect_video.py
+├── tool/detect_by_text.py       (draw_boxes)
+└── lib/locateanything_worker.py
 
-record_kinect.py
-├── kinect_utils.py
-└── detect_video.py          (open_video_writer)
+tool/record_kinect.py
+├── lib/kinect_utils.py
+└── tool/detect_video.py         (open_video_writer)
 ```
 
 ---

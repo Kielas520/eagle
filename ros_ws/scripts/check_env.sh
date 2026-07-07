@@ -83,7 +83,7 @@ else
   fail "系统 Python 无法 import rclpy"
 fi
 
-# 8. conda + ROS 联合（detect_kinect_live_3d.py --ros）
+# 8. conda + ROS 联合（run/detect_kinect_live_3d.py --ros）
 if command -v conda >/dev/null 2>&1 && conda env list 2>/dev/null | grep -q locateanything; then
   if conda run -n locateanything bash -c "
     source /opt/ros/humble/setup.bash
