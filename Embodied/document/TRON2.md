@@ -33,6 +33,8 @@
 ├── tool/                    # TRON2 只读工具脚本（本仓库）
 │   ├── read_joints.sh
 │   ├── read_gripper.sh
+│   ├── test_gripper.sh
+│   ├── mirror_real_to_sim.sh   # 真机姿态 → RViz 仿真镜像
 │   ├── tron_read_joint_state_ws.py
 │   ├── tron_read_joint_state.py
 │   ├── tron_read_gripper_state_ws.py
@@ -106,6 +108,20 @@ bash tool/read_gripper.sh sdk
 
 **切勿直接运行**官方示例 `example_tron2.py`、`example_tron2_gripper.py`（内含 `publishRobotCmd` / 夹爪动作循环）。
 
+### 真机姿态 → RViz 仿真镜像
+
+连接机器人热点后，可将真机当前关节/TCP 同步到 RViz（**只读，不发运动指令**）。需先编译 `ros_ws` 并启动仿真 launch，详见 **[TRON_SIM.md](TRON_SIM.md)** §3。
+
+```bash
+cd ~/eagle/Embodied
+
+# 仅打印关节角与 TCP（无需 RViz）
+bash tool/mirror_real_to_sim.sh --print-only
+
+# 精确镜像到 RViz（推荐）
+bash tool/mirror_real_to_sim.sh --mode joints
+```
+
 ---
 
 ## 6. 二指夹爪
@@ -154,6 +170,7 @@ bash tool/read_gripper.sh sdk
 
 | 文档 | 内容 |
 |------|------|
+| [TRON_SIM.md](TRON_SIM.md) | **RViz 双臂仿真**（/tron/arm_cmd + IK） |
 | [TRON2_LOG.md](TRON2_LOG.md) | 问答、踩坑、实测结果 |
 | [SCRIPTS.md](SCRIPTS.md) | 全仓库脚本索引（含 Kinect） |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Kinect 感知架构 |

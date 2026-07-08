@@ -22,6 +22,7 @@ Embodied/
 │   ├── read_joints.sh              # TRON2 只读关节角
 │   ├── read_gripper.sh             # TRON2 只读二指夹爪
 │   ├── test_gripper.sh             # TRON2 夹爪开合测试（会运动）
+│   ├── mirror_real_to_sim.sh       # 真机姿态 → RViz 仿真镜像
 │   ├── tron_read_joint_state_ws.py
 │   ├── tron_read_joint_state.py
 │   ├── tron_read_gripper_state_ws.py
@@ -117,6 +118,7 @@ run/detect_kinect_live_yolo.py / run/detect_kinect_live_yolo_3d.py
 | `tool/read_joints.sh` | TRON2 只读关节角（WebSocket / 底层 SDK） | bash |
 | `tool/read_gripper.sh` | TRON2 只读二指夹爪状态 | bash |
 | `tool/test_gripper.sh` | TRON2 二指夹爪开合测试（**会运动**） | bash + `--yes` |
+| `tool/mirror_real_to_sim.sh` | 真机关节/TCP → RViz 仿真镜像（只读） | bash |
 | `tool/tron_test_gripper_ws.py` | WebSocket `request_set_limx_2fclaw_cmd` | 命令行 |
 | `tool/tron_read_joint_state_ws.py` | 上层 WebSocket `request_get_joint_state` | 命令行 |
 | `tool/tron_read_gripper_state_ws.py` | 上层 WebSocket `request_get_limx_2fclaw_state` | 命令行 |
@@ -525,6 +527,23 @@ bash tool/test_gripper.sh --left-opening 40 --right-opening 40 --yes
 | `--dry-run` | 关 | 仅打印 JSON，不连机器人 |
 
 **切勿运行**官方 `example_tron2*.py`（无限循环运动）。
+
+### 真机 → RViz 仿真镜像
+
+将真机当前姿态同步到 RViz（只读，不发运动指令）。需编译 `ros_ws` 并启动 `tron_rviz_sim.launch.py`，详见 **[TRON_SIM.md](TRON_SIM.md)**。
+
+```bash
+# 仅打印关节角与 TCP（无需 RViz）
+bash tool/mirror_real_to_sim.sh --print-only
+
+# 精确镜像（推荐）
+bash tool/mirror_real_to_sim.sh --mode joints
+
+# TCP 方式（经 IK，可能有偏差）
+bash tool/mirror_real_to_sim.sh --mode tcp --duration 2
+```
+
+脚本自动 `conda activate locateanything` + `source ~/eagle/ros_ws/setup_eagle_ros.sh`，用 conda `python` 运行（勿直接用 `ros2 run`）。
 
 ---
 

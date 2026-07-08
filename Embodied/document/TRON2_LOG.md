@@ -131,7 +131,44 @@ result=success
 
 ---
 
-## 2026-07-08 夹爪控制测试脚本
+## 2026-07-08 RViz 双臂仿真
+
+新增 ROS2 包（`ros_ws/src/`）：
+
+| 包 | 作用 |
+|----|------|
+| `tron_interfaces` | `TronArmCmd.msg` |
+| `tron_description` | `tron2_sim.urdf`，末端 `grasper_base_*` |
+| `tron_sim_pkg` | IK 控制器 + RViz launch + `tron_mirror_real_tcp` |
+
+```bash
+source ~/eagle/ros_ws/setup_eagle_ros.sh
+ros2 launch tron_sim_pkg tron_rviz_sim.launch.py
+ros2 run tron_sim_pkg tron_send_arm_cmd --preset low --duration 2
+
+# 真机镜像见 Embodied/tool/mirror_real_to_sim.sh（TRON_SIM.md §3）
+```
+
+文档：`TRON_SIM.md`。全程 `sim_only`，不发 WebSocket。
+
+### RViz 坐标系叠在一起
+
+**原因**：`tron2_sim.urdf` 曾有两个根 link（`world` 与 `base_link` 同时挂 `base_Link`），`check_urdf` 报错，TF 树无效。
+
+**修复**：改为单链 `world → base_link → base_Link → …`，已更新 URDF 与 `tron_sim.rviz`。
+
+```bash
+# 重新安装 URDF 后重启 launch
+colcon build --packages-select tron_description tron_sim_pkg --symlink-install
+source ~/eagle/ros_ws/setup_eagle_ros.sh
+ros2 launch tron_sim_pkg tron_rviz_sim.launch.py
+```
+
+RViz：**Fixed Frame = `world`**；TF 只显示 `base_Link` 与两个 `grasper_base_*`。
+
+**`tron_sim_controller` 崩溃 / 大量 No transform`**：若 launch 日志出现 `ParameterNotDeclaredException: arm_cmd_topic`，说明控制器未启动，没有 `/joint_states`，所有关节 TF 会缺失。更新 `tron_sim_pkg` 后重启 launch；终端应看到 `TRON2 sim controller started`。
+
+---
 
 新增 `tool/tron_test_gripper_ws.py` + `tool/test_gripper.sh`，通过上层 WebSocket `request_set_limx_2fclaw_cmd` 控制开合。
 
@@ -146,6 +183,64 @@ result=success
 ```bash
 bash tool/test_gripper.sh --action cycle --cycles 2 --hold 2 --yes
 ```
+
+---
+
+## 2026-07-08 真机 → 仿真镜像
+
+新增 `tool/mirror_real_to_sim.sh` + `tron_sim_pkg/tron_mirror_real_tcp.py`：WebSocket 只读关节 → URDF FK → 驱动 RViz。
+
+| 模式 | 说明 |
+|------|------|
+| `--print-only` | 打印 16 关节角 + 左右 `grasper_base_*` TCP（`base_Link` 系） |
+| `--mode joints` | 发布 `/tron/joint_mirror`，仿真侧 1:1 关节镜像（**推荐**） |
+| `--mode tcp` | FK 后发 `/tron/arm_cmd`，经 IK 可能有偏差 |
+
+```bash
+cd ~/eagle/Embodied
+bash tool/mirror_real_to_sim.sh --print-only
+bash tool/mirror_real_to_sim.sh --mode joints   # 需另开终端 launch RViz
+```
+
+### `AMENT_TRACE_SETUP_FILES: 未绑定的变量`
+
+**现象**：`bash tool/mirror_real_to_sim.sh` 在 `source setup_eagle_ros.sh` 时报错。
+
+**原因**：脚本若使用 `set -u`，ROS `setup.bash` 会访问未定义的 `AMENT_TRACE_SETUP_FILES`。
+
+**修复**：`mirror_real_to_sim.sh` 改为 `set -eo pipefail`，`source` ROS 前临时 `set +u`。
+
+### `ModuleNotFoundError: No module named 'websocket'`
+
+**现象**：`ros2 run tron_sim_pkg tron_mirror_real_tcp` 失败。
+
+**原因**：`ros2 run` 使用系统 Python（无 `websocket-client`），而 WebSocket 读关节在 conda `locateanything` 环境。
+
+**修复**：脚本改为 `python -m tron_sim_pkg.tron_mirror_real_tcp`（`conda activate` + `source setup_eagle_ros.sh` 后，同一 Python 同时具备 `websocket` 与 `rclpy`）。
+
+### tcp 模式 RViz 不更新
+
+**现象**：`--mode joints` 有效，`--mode tcp` 日志显示已发布 `/tron/arm_cmd`，但 RViz 不动（或几乎不动）。
+
+**原因**：
+1. 控制器 `max_joint_step_rad=0.12`，IK 解算后每步最多动 0.12 rad；肘关节常需 0.5–0.9 rad，单条消息只动一小截。
+2. 发布后立即 `shutdown`，DDS 偶发丢消息。
+
+**修复**：
+- `TronArmCmd` 新增 `max_joint_step`（`-1`=不限步长）；镜像 tcp 模式发 `-1`。
+- `tron_mirror_real_tcp` 发布后 `spin_once` 并等待 `duration` 再退出。
+
+### 第二次 tcp 镜像 RViz 不更新
+
+**现象**：第一次 tcp 有效，调整真机后再发，launch 无 `IK ok` 日志，RViz 不动。
+
+**原因**：每次脚本新建临时 Publisher，若 DDS 尚未匹配 `tron_sim_controller` 订阅者就 `publish`，消息会丢（第二次更容易复现）。
+
+**修复**：发布前 `get_subscription_count() > 0` 等待最多 3s；连发 3 次；控制器增加 `收到 arm_cmd` / `IK 失败` 日志。
+
+### 头部关节顺序修正
+
+`joint_names.yaml` 中 `head_pitch_Joint`（索引 14）在 `head_yaw_Joint`（索引 15）之前，与真机 WebSocket 返回顺序一致。
 
 ---
 

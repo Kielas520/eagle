@@ -1,0 +1,50 @@
+# TRON2 DACH 16 可控关节（与 SDK / WebSocket 顺序一致）
+joint_names:
+  - proximal_pitch_L_Joint
+  - proximal_roll_L_Joint
+  - proximal_yaw_L_Joint
+  - elbow_L_Joint
+  - wrist_yaw_L_Joint
+  - wrist_pitch_L_Joint
+  - wrist_roll_L_Joint
+  - proximal_pitch_R_Joint
+  - proximal_roll_R_Joint
+  - proximal_yaw_R_Joint
+  - elbow_R_Joint
+  - wrist_yaw_R_Joint
+  - wrist_pitch_R_Joint
+  - wrist_roll_R_Joint
+  - head_pitch_Joint
+  - head_yaw_Joint
+
+left_arm_joints:
+  - proximal_pitch_L_Joint
+  - proximal_roll_L_Joint
+  - proximal_yaw_L_Joint
+  - elbow_L_Joint
+  - wrist_yaw_L_Joint
+  - wrist_pitch_L_Joint
+  - wrist_roll_L_Joint
+
+right_arm_joints:
+  - proximal_pitch_R_Joint
+  - proximal_roll_R_Joint
+  - proximal_yaw_R_Joint
+  - elbow_R_Joint
+  - wrist_yaw_R_Joint
+  - wrist_pitch_R_Joint
+  - wrist_roll_R_Joint
+
+left_ee_link: grasper_base_L_Link
+right_ee_link: grasper_base_R_Link
+base_link: base_Link
+
+# SDK MoveP 工作空间限位 (m)，用于仿真安全检查
+workspace_left:
+  x: [0.25, 0.732]
+  y: [-0.213, 0.9]
+  z: [-0.673, 0.5]
+workspace_right:
+  x: [0.25, 0.732]
+  y: [-0.9, 0.213]
+  z: [-0.673, 0.5]
