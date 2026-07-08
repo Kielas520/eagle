@@ -295,7 +295,8 @@ global_planner → UR5 机械臂              ✗ 无机械臂
 | 卡尔曼 | 3D 前馈抓未来位姿 | 2D 前馈改善预览 |
 | 通信 | ROS2 topic/service | 单进程，无 ROS |
 
-若未来接机械臂，可沿 Magpie 路径补 **深度 → object_pose → Kalman6D**。
+若未来接机械臂，可沿 Magpie 路径补 **深度 → object_pose → Kalman6D**。  
+当前目标平台为逐际 **TRON2 双臂**（只读验证脚本见 [TRON2.md](TRON2.md)），控制层尚未接入。
 
 ---
 
@@ -352,6 +353,7 @@ tool/record_kinect.py
 | 方向 | 说明 |
 |------|------|
 | Kinect 深度 + 3D | 复用 Magpie `object_pose_pkg` + `Kalman6D` |
+| TRON2 控制层 | WebSocket `request_movep` + 二指夹爪，对接感知结果；见 [TRON2.md](TRON2.md) |
 | Track ID 显示 | VLM reset 时 IoU 匹配，UI 显示 #1/#2 |
 | la_flash 批量 | 改 `detect_video.py` 攒 batch，实时单帧收益小 |
 | ROS2 发布 | 将 bbox 发布为 `vision_msgs/Detection2D` |
@@ -360,5 +362,6 @@ tool/record_kinect.py
 
 ## 相关文档
 
+- [TRON2.md](TRON2.md) — TRON2 双臂集成指南
 - [SCRIPTS.md](SCRIPTS.md) — 各脚本启动命令与参数
 - [DEV_NOTES.md](DEV_NOTES.md) — 日志字段、故障排查、环境快照
