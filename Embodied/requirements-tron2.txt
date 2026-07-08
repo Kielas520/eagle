@@ -1,0 +1,5 @@
+# TRON2 只读工具可选依赖（在 locateanything 环境中安装）
+websocket-client
+
+# limxsdk 需从本地 wheel 安装，例如：
+# pip install ~/models/limx/limxsdk-lowlevel/python3/amd64/limxsdk-4.0.2-py3-none-any.whl

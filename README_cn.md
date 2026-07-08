@@ -214,6 +214,22 @@ pip install -e .
 | `run/detect_kinect_live.py` | Kinect 实时取流 + VLM + OSTrack + 预览 |
 | `tool/locateanything_server.py` | HTTP API 服务，供远程客户端调用 |
 | `lib/locateanything_worker.py` | Worker 封装，支持单帧与 batch 推理 |
+| `tool/read_joints.sh` | TRON2 双臂只读关节角（WebSocket / SDK） |
+| `tool/read_gripper.sh` | TRON2 二指夹爪只读状态 |
+
+### TRON2 双臂（逐际动力）
+
+感知在 Eagle（Kinect + YOLO/VLM），机器人在 TRON2。当前仅提供**只读**连接验证脚本；控制层与手眼标定待建。  
+SDK / URDF 放在 `~/models/limx/`，业务脚本在 `Embodied/tool/`。
+
+```bash
+conda activate locateanything
+cd ~/eagle/Embodied
+bash tool/read_joints.sh
+bash tool/read_gripper.sh
+```
+
+详见 **[Embodied/document/TRON2.md](Embodied/document/TRON2.md)** 与问答日志 **[TRON2_LOG.md](Embodied/document/TRON2_LOG.md)**。
 
 ### 部署脚本（`Embodied/shell/`）
 
@@ -236,6 +252,8 @@ pip install -e .
 | [TRAINING.md](Embodied/document/TRAINING.md) | 训练与微调 |
 | [DATA_PREPARATION.md](Embodied/document/DATA_PREPARATION.md) | 数据准备 |
 | [RESULTS.md](Embodied/document/RESULTS.md) | 评测结果 |
+| [TRON2.md](Embodied/document/TRON2.md) | TRON2 双臂集成指南（网络、SDK、URDF） |
+| [TRON2_LOG.md](Embodied/document/TRON2_LOG.md) | TRON2 问答与问题解决日志 |
 
 ---
 
@@ -322,6 +340,7 @@ LocateAnything 在单张 H100 上可达 **12.7 BPS**（Boxes Per Second），约
 | ROS2 部署与 RViz（Ubuntu 22.04 + Humble） | [ROS_DEPLOY.md](Embodied/document/ROS_DEPLOY.md) |
 | 环境检查 | `bash ~/eagle/ros_ws/scripts/check_env.sh` |
 | 了解系统架构 | [ARCHITECTURE.md](Embodied/document/ARCHITECTURE.md) |
+| TRON2 双臂只读连接 | [TRON2.md](Embodied/document/TRON2.md) · [TRON2_LOG.md](Embodied/document/TRON2_LOG.md) |
 | 排查报错 | [DEV_NOTES.md](Embodied/document/DEV_NOTES.md) |
 | 微调 LocateAnything | [TRAINING.md](Embodied/document/TRAINING.md) |
 | 训练 Eagle 2.5 | [Eagle2_5/document/3.training.md](Eagle2_5/document/3.training.md) |

@@ -18,7 +18,14 @@ Embodied/
 │   ├── export_video_frames.py
 │   ├── download_yolo_weights.py
 │   ├── locateanything_server.py
-│   └── train_yolo_mouse.sh
+│   ├── train_yolo_mouse.sh
+│   ├── read_joints.sh              # TRON2 只读关节角
+│   ├── read_gripper.sh             # TRON2 只读二指夹爪
+│   ├── test_gripper.sh             # TRON2 夹爪开合测试（会运动）
+│   ├── tron_read_joint_state_ws.py
+│   ├── tron_read_joint_state.py
+│   ├── tron_read_gripper_state_ws.py
+│   └── tron_read_gripper_state.py
 ├── lib/          # 共享库（被 run/、tool/ 引用）
 │   ├── emb_path.py
 │   ├── yolo_multitrack.py
@@ -107,6 +114,13 @@ run/detect_kinect_live_yolo.py / run/detect_kinect_live_yolo_3d.py
 | `lib/bbox_kalman.py` | 2D 框卡尔曼前馈（被 live 脚本引用） | 库 |
 | `lib/locateanything_worker.py` | Worker API 示例（含 batch 模式） | 直接运行看 demo |
 | `tool/locateanything_server.py` | LocateAnything HTTP 服务（远程 VLM） | 命令行 / shell |
+| `tool/read_joints.sh` | TRON2 只读关节角（WebSocket / 底层 SDK） | bash |
+| `tool/read_gripper.sh` | TRON2 只读二指夹爪状态 | bash |
+| `tool/test_gripper.sh` | TRON2 二指夹爪开合测试（**会运动**） | bash + `--yes` |
+| `tool/tron_test_gripper_ws.py` | WebSocket `request_set_limx_2fclaw_cmd` | 命令行 |
+| `tool/tron_read_joint_state_ws.py` | 上层 WebSocket `request_get_joint_state` | 命令行 |
+| `tool/tron_read_gripper_state_ws.py` | 上层 WebSocket `request_get_limx_2fclaw_state` | 命令行 |
+| `requirements-tron2.txt` | TRON2 只读工具可选依赖 | pip install |
 
 ---
 
@@ -447,8 +461,77 @@ python run/detect_kinect_live_yolo_3d.py --ros
 
 ---
 
+## TRON2 双臂只读工具
+
+逐际动力 **TRON2 EDU 双臂 + 二指夹爪** 的只读验证脚本。全程**不发送运动或夹爪控制指令**。  
+完整说明见 **[TRON2.md](TRON2.md)**，问答日志见 **[TRON2_LOG.md](TRON2_LOG.md)**。
+
+### 环境
+
+```bash
+conda activate locateanything   # limxsdk 已安装；ROBOT_TYPE 在 ~/.bashrc
+cd /home/bbncf305/eagle/Embodied
+pip install -r requirements-tron2.txt
+# limxsdk wheel：~/models/limx/limxsdk-lowlevel/python3/amd64/
+```
+
+连接机器人 WiFi 热点（如 `TRON2A_130_2.4G`）后 `ping 10.192.1.2` 验证。
+
+### 运行
+
+```bash
+# 关节角（推荐 WebSocket）
+bash tool/read_joints.sh
+
+# 二指夹爪开合状态
+bash tool/read_gripper.sh
+
+# 底层 SDK 方式（备选）
+bash tool/read_joints.sh sdk
+bash tool/read_gripper.sh sdk
+```
+
+| 脚本 | 接口 | 说明 |
+|------|------|------|
+| `tron_read_joint_state_ws.py` | 上层 WebSocket `:5000` | 16 维关节角（左7+右7+头2） |
+| `tron_read_joint_state.py` | `limxsdk` `subscribeRobotState` | 同上，退出用 `os._exit` 规避 segfault |
+| `tron_read_gripper_state_ws.py` | WebSocket `request_get_limx_2fclaw_*` | 左右 `opening` 0–100 |
+| `tron_read_gripper_state.py` | `subscribeGripperState` | 同上 |
+
+环境变量：`ROBOT_IP`（默认 `10.192.1.2`）、`ACCID`（默认 `DACH_TRON2A_130`）。
+
+### 夹爪控制测试（会真实运动）
+
+```bash
+# 先 dry-run 查看 JSON
+python tool/tron_test_gripper_ws.py --action open --dry-run
+
+# 张开 / 闭合 / 开合循环
+bash tool/test_gripper.sh --action open --yes
+bash tool/test_gripper.sh --action close --yes
+bash tool/test_gripper.sh --action cycle --cycles 2 --hold 2 --yes
+
+# 自定义左右开口度（0=闭合，100=最大张开）
+bash tool/test_gripper.sh --left-opening 40 --right-opening 40 --yes
+```
+
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `--action` | — | `open` / `close` / `cycle` |
+| `--opening` | open=80, cycle=60 | 预设动作开口度 |
+| `--speed` / `--force` | 50 | 0–100 |
+| `--hold` | 2.0 | cycle 每步间隔（秒） |
+| `--yes` | 关 | 跳过交互确认 |
+| `--dry-run` | 关 | 仅打印 JSON，不连机器人 |
+
+**切勿运行**官方 `example_tron2*.py`（无限循环运动）。
+
+---
+
 ## 相关文档
 
+- [TRON2.md](TRON2.md) — TRON2 集成指南（网络、SDK、URDF）
+- [TRON2_LOG.md](TRON2_LOG.md) — TRON2 问答与问题解决日志
 - [ARCHITECTURE.md](ARCHITECTURE.md) — 系统架构与数据流
 - [SERVER_DEPLOY.md](SERVER_DEPLOY.md) — H100 远程服务部署与运维（含 SSH 隧道）
 - [DEV_NOTES.md](DEV_NOTES.md) — 故障排查与日志说明
