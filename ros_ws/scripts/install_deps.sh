@@ -10,6 +10,12 @@ sudo apt install -y \
   ros-humble-tf2-ros \
   ros-humble-tf2-geometry-msgs \
   ros-humble-visualization-msgs \
+  ros-humble-robot-state-publisher \
+  ros-humble-joint-state-publisher \
+  ros-humble-joint-state-publisher-gui \
+  ros-humble-xacro \
+  python3-scipy \
+  python3-yaml \
   ros-humble-image-transport \
   ros-humble-camera-info-manager \
   python3-colcon-common-extensions \
