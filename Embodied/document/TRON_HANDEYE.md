@@ -27,7 +27,13 @@
 
 ---
 
-## 2. 相机坐标系
+## 2. 相机坐标系与参数配置
+
+**统一配置文件**（除 `SENSOR_SN` 外所有参数）：
+
+```text
+ros_ws/src/tron_handeye_pkg/config/tron_handeye.yaml
+```
 
 | 栈 | 帧 | 说明 |
 |----|-----|------|
@@ -67,7 +73,8 @@ mkdir -p ~/eagle/Embodied/calibration/handeye
 
 ```bash
 cd ~/eagle/Embodied
-SENSOR_SN=你的序列号 bash tool/tron_handeye_bringup.sh markerSize:=0.10
+SENSOR_SN=你的序列号 bash tool/tron_handeye_bringup.sh
+# 参数见 ros_ws/src/tron_handeye_pkg/config/tron_handeye.yaml
 ```
 
 发布：

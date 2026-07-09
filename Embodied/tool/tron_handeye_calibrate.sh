@@ -4,7 +4,6 @@ set -eo pipefail
 
 EMBODIED="$(cd "$(dirname "$0")/.." && pwd)"
 RESULT_DIR="$EMBODIED/calibration/handeye"
-MIN_NUM="${MIN_NUM:-12}"
 
 # shellcheck disable=SC1091
 source "$(dirname "$0")/_handeye_env.sh"
@@ -17,15 +16,16 @@ conda activate locateanything
 _handeye_source_ros
 _handeye_check_deps
 
+CONFIG="$(_handeye_config_file)"
+
+echo "config: $CONFIG"
 echo "结果目录: $RESULT_DIR"
 echo "按键: Enter=采样  d=撤销  q=求解保存"
 echo "需另开终端运行: bash tool/tron_handeye_bringup.sh"
 echo ""
 
 exec ros2 run handeye_calibration handeye_calibration_node --ros-args \
-  -p mode:=eye_to_hand \
-  -p min_num:="$MIN_NUM" \
-  -p robot_topic:=/end_pose \
-  -p marker_topic:=/aruco_single/pose \
+  --params-file "$CONFIG" \
+  -r __node:=handeye_calibration \
   -p result_save_path:="$RESULT_DIR" \
   "$@"

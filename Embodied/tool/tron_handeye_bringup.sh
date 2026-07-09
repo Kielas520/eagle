@@ -6,8 +6,6 @@ EMBODIED="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$(dirname "$0")/_handeye_env.sh"
 
-ROBOT_IP="${ROBOT_IP:-10.192.1.2}"
-ACCID="${ACCID:-DACH_TRON2A_130}"
 SENSOR_SN="${SENSOR_SN:-000030413612}"
 export SENSOR_SN
 KINECT_DEVICE_ID="${KINECT_DEVICE_ID:--1}"
@@ -24,14 +22,16 @@ conda activate locateanything
 _handeye_source_ros
 _handeye_check_deps
 
-echo "cwd: $EMBODIED | Kinect=pyk4a (libk4a) | ip=$ROBOT_IP | serial=$SENSOR_SN | device_id=$KINECT_DEVICE_ID"
+CONFIG="$(_handeye_config_file)"
+
+echo "cwd: $EMBODIED | Kinect=pyk4a (libk4a) | serial=$SENSOR_SN | device_id=$KINECT_DEVICE_ID"
+echo "config: $CONFIG"
 echo "python: $(command -v python3)"
+echo "参数修改: 编辑 config/tron_handeye.yaml 或 TRON_HANDEYE_CONFIG=..."
 echo "结果保存: $EMBODIED/calibration/handeye/"
-echo "标定采集（另开终端，同样勿手动 conda deactivate 后再 source 错环境）:"
-echo "  bash tool/tron_handeye_calibrate.sh"
+echo "标定采集（另开终端）: bash tool/tron_handeye_calibrate.sh"
 echo ""
 
 exec ros2 launch tron_handeye_pkg tron_handeye_bringup.launch.py \
-  robot_ip:="$ROBOT_IP" \
-  accid:="$ACCID" \
+  config_file:="$CONFIG" \
   "$@"

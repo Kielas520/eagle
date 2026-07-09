@@ -114,7 +114,7 @@ bash tool/tron_handeye_bringup.sh
 
 ```bash
 # 指定 Kinect 序列号与 ArUco 尺寸（米）
-SENSOR_SN=000030413612 bash tool/tron_handeye_bringup.sh markerSize:=0.10 markerId:=0
+SENSOR_SN=000030413612 bash tool/tron_handeye_bringup.sh
 
 # 通过环境变量覆盖真机地址（等价于 launch 参数）
 ROBOT_IP=10.192.1.2 ACCID=DACH_TRON2A_130 bash tool/tron_handeye_bringup.sh
@@ -137,29 +137,63 @@ ROBOT_IP=10.192.1.2 ACCID=DACH_TRON2A_130 bash tool/tron_handeye_bringup.sh
 | `opencv_aruco_pose_node` | handeye_camera | `/aruco_single/pose` |
 | `tron_tcp_pose_publisher` | tron_handeye_pkg | `/end_pose`（`base_Link`） |
 
-**Bringup 可透传 launch 参数**（写在命令末尾）：
+**所有可配置参数（除 Kinect 序列号）统一在 YAML 中修改：**
 
-| 参数 | 默认值 | 说明 |
-|------|--------|------|
-| Kinect 序列号 | 环境变量 `SENSOR_SN`（默认 `000030413612`） | 含前导零，**勿**用 `sensor_sn:=` launch 参数 |
-| `robot_ip` | `10.192.1.2` | 真机 IP；环境变量 `ROBOT_IP` |
-| `accid` | `DACH_TRON2A_130` | WebSocket accid；环境变量 `ACCID` |
-| `markerSize` | `0.10` | ArUco 边长（米） |
-| `markerId` | `0` | ArUco ID |
-| `dictionary` | `DICT_4X4_1000` | OpenCV 字典 |
-| `fps` | `5` | Kinect 彩色帧率 |
-| `color_resolution` | `720P` | `720P` / `1080P` / `1440P` / `1536P` |
-| `arm` | `right` | TCP 臂：`right` → `grasper_base_R_Link` |
-| `tcp_source` | `ws` | `ws`=关节+URDF FK → `grasper_base_*`（**手眼标定推荐**）；`sdk_pose`=SDK `get_move_pose`（同姿态，原点沿工具 -Z 偏移 ~131 mm，**不**等于 grasper） |
-| `tcp_rate_hz` | `10.0` | `/end_pose` 发布频率 |
-| `publish_calib_tf` | `false` | 是否在 bringup 同时加载已有 JSON TF |
-| `calibration_json` | `""` | 配合 `publish_calib_tf:=true` 使用 |
-| `publish_eagle_bridge` | `false` | 是否发布 Eagle 光学帧桥接 TF |
+```text
+ros_ws/src/tron_handeye_pkg/config/tron_handeye.yaml
+```
 
-示例：使用 SDK 直接读末端位姿：
+编译安装后路径：`$(ros2 pkg prefix tron_handeye_pkg)/share/tron_handeye_pkg/config/tron_handeye.yaml`
+
+默认值对齐 `~/handeye_calibration`（`marker_size=0.064`、`fps=5`、`color_resolution=1536P`、`min_num=12` 等）。TRON2 专有的 `robot_ip` / `accid` / `arm` 也在同一文件。
+
+| 配置块 | 对应节点/脚本 |
+|--------|----------------|
+| `tron_handeye_bringup` | bringup launch 开关（`publish_calib_tf` 等） |
+| `kinect_pyk4a_publisher` | Kinect 帧率、分辨率、话题 |
+| `tron_aruco_pose_node` | ArUco ID、边长、字典、话题 |
+| `tron_tcp_pose_publisher` | TCP 来源、臂、WebSocket |
+| `tron_handeye_static_tf` | 加载 JSON、Eagle 桥接 |
+| `handeye_calibration` | 标定采集（`tron_handeye_calibrate.sh`） |
+
+**Kinect 序列号**：仅环境变量 `SENSOR_SN`（含前导零），**不在 yaml 中配置**。
+
+**使用自定义 yaml：**
 
 ```bash
-bash tool/tron_handeye_bringup.sh tcp_source:=sdk_pose
+export TRON_HANDEYE_CONFIG=/path/to/my_handeye.yaml
+bash tool/tron_handeye_bringup.sh
+bash tool/tron_handeye_calibrate.sh
+bash tool/tron_handeye_apply_tf.sh
+```
+
+**常用修改示例（编辑 yaml 后重启 bringup）：**
+
+```yaml
+tron_aruco_pose_node:
+  ros__parameters:
+    marker_id: 0
+    marker_size: 0.064        # 黑色边框边长（米），须与实物一致
+
+tron_tcp_pose_publisher:
+  ros__parameters:
+    source: ws                # 手眼标定推荐 ws；sdk_pose 见下文对比
+    arm: right
+    robot_ip: "10.192.1.2"
+    accid: "DACH_TRON2A_130"
+
+handeye_calibration:
+  ros__parameters:
+    min_num: 12
+```
+
+bringup 同时加载已有标定 TF（改 yaml 中 `tron_handeye_bringup`）：
+
+```yaml
+tron_handeye_bringup:
+  ros__parameters:
+    publish_calib_tf: true
+    calibration_json: "/home/bbncf305/eagle/Embodied/calibration/handeye/YYYY-MM-DD/xxx_calibration.json"
 ```
 
 **对比 FK 与 SDK TCP（标定前建议跑一次）：**
@@ -177,13 +211,7 @@ bash tool/compare_tcp_pose.sh --arm right --loop --interval 2
 | 位置 | grasper 原点 | 沿 grasper 工具 **-Z 偏移 ~131.3 mm** 的平行坐标系 |
 | 手眼标定 | **应用此源**（ArUco 贴在 grasper 上） | 需 +131 mm 工具 Z 补偿后才等价，否则直接用会引入 ~13 cm 误差 |
 
-示例：bringup 同时加载已有标定 TF：
-
-```bash
-bash tool/tron_handeye_bringup.sh \
-  publish_calib_tf:=true \
-  calibration_json:=/home/bbncf305/eagle/Embodied/calibration/handeye/2026-07-09/12-00-00_calibration.json
-```
+示例：bringup 同时加载已有标定 TF：见上文 yaml `tron_handeye_bringup.publish_calib_tf`。
 
 ---
 
@@ -207,18 +235,14 @@ bash tool/tron_handeye_calibrate.sh
 |----|------|
 | Enter | 采集当前一组（相机 ArUco 位姿 + 机器人 TCP 位姿） |
 | d | 撤销上一组 |
-| q | 求解并保存 JSON（至少 12 组，见 `MIN_NUM`） |
+| q | 求解并保存 JSON（至少 `handeye_calibration.min_num` 组，默认 12） |
 
-**环境变量：**
+**标定参数**：编辑 `config/tron_handeye.yaml` 中 `handeye_calibration` 块（`min_num` 等）。`result_save_path` 由脚本固定为 `Embodied/calibration/handeye/`。
 
-| 变量 | 默认值 | 说明 |
-|------|--------|------|
-| `MIN_NUM` | `12` | 最少采样组数 |
-
-**可透传 ros-args**（追加在命令末尾）：
+**可透传 ros-args**（追加在命令末尾，覆盖 yaml）：
 
 ```bash
-bash tool/tron_handeye_calibrate.sh -p max_num:=20
+bash tool/tron_handeye_calibrate.sh -p min_num:=15
 ```
 
 **操作提示：**
@@ -302,7 +326,7 @@ source ~/eagle/ros_ws/setup_eagle_ros.sh
 source ~/handeye_calibration/install/setup.bash
 
 ros2 launch tron_handeye_pkg tron_handeye_bringup.launch.py \
-SENSOR_SN=000030413612 bash tool/tron_handeye_bringup.sh markerSize:=0.10
+SENSOR_SN=000030413612 bash tool/tron_handeye_bringup.sh
 ```
 
 **采集：**
@@ -330,13 +354,13 @@ ros2 launch tron_handeye_pkg tron_handeye_static_tf.launch.py \
 
 | 变量 | 适用脚本 | 默认值 | 说明 |
 |------|----------|--------|------|
-| `ROBOT_IP` | bringup | `10.192.1.2` | TRON2 IP |
-| `ACCID` | bringup | `DACH_TRON2A_130` | WebSocket 账号 |
-| `SENSOR_SN` | bringup | `000030413612` | Kinect 序列号 |
-| `ROBOT_TYPE` | bringup | `DACH_TRON2A` | URDF / FK 机型 |
-| `MIN_NUM` | calibrate | `12` | 最少采样数 |
-| `PUBLISH_EAGLE_BRIDGE` | apply_tf | `false` | Eagle 光学帧桥接 |
+| `SENSOR_SN` | bringup | `000030413612` | Kinect 序列号（**唯一不在 yaml 中的参数**） |
+| `KINECT_DEVICE_ID` | bringup | `-1` | 多 Kinect 时设备索引；-1=按序列号自动 |
+| `TRON_HANDEYE_CONFIG` | 全部 | 包内 `tron_handeye.yaml` | 自定义参数文件路径 |
+| `PUBLISH_EAGLE_BRIDGE` | apply_tf | （用 yaml） | 设 `true`/`false` 时覆盖 yaml 桥接开关 |
 | `HANDEYE_WS` | _handeye_env | `~/handeye_calibration` | 外部标定工作空间路径 |
+
+其余参数（`robot_ip`、`marker_size`、`min_num` 等）见 **`config/tron_handeye.yaml`**。
 
 ---
 
@@ -348,6 +372,7 @@ ros2 launch tron_handeye_pkg tron_handeye_static_tf.launch.py \
 | `未检测到 Kinect` | 检查 USB3、供电、`SENSOR_SN=完整序列号` |
 | `/end_pose` 无数据 | 确认已连真机热点、IP/accid 正确、`websocket-client` 已装 |
 | `/aruco_single/pose` 无数据 | 检查 marker 尺寸/ID、光照、ArUco 是否在视野内 |
+| `/aruco_single/pose` 坐标乱飘 / 误识别键盘等 | ① `marker_size` 与实物一致；② 调高 `min_marker_area_px`（如 2000）；③ 降低 `error_correction_rate`（如 0.1）；④ `draw_all_markers: false`；⑤ 尽量让键盘/其它方块纹理不在视野内；⑥ 已启用连续帧确认与跳变拒绝 |
 | `handeye_camera 未找到` | 编译 `~/handeye_calibration` 并 source |
 | `AMENT_TRACE_SETUP_FILES` 报错 | 脚本已 `set +u`，勿在 source ROS 前 `set -u` |
 | conda 与 ROS 冲突 | bringup/calibrate 用 conda；apply_tf 会自动 deactivate |

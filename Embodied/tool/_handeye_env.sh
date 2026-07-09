@@ -109,3 +109,16 @@ _handeye_deactivate_conda() {
     conda deactivate 2>/dev/null || true
   fi
 }
+
+_handeye_config_file() {
+  if [ -n "${TRON_HANDEYE_CONFIG:-}" ] && [ -f "${TRON_HANDEYE_CONFIG}" ]; then
+    echo "${TRON_HANDEYE_CONFIG}"
+    return 0
+  fi
+  local pkg
+  pkg="$(ros2 pkg prefix tron_handeye_pkg 2>/dev/null)" || {
+    echo "[error] 未找到 tron_handeye_pkg，请先 colcon build 并 source ros_ws" >&2
+    return 1
+  }
+  echo "${pkg}/share/tron_handeye_pkg/config/tron_handeye.yaml"
+}

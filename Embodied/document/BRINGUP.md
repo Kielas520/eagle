@@ -253,7 +253,7 @@ bash tool/mirror_real_to_sim.sh --mode tcp --duration 2
 # 终端 1
 cd ~/eagle/Embodied
 conda activate locateanything
-SENSOR_SN=000030413612 bash tool/tron_handeye_bringup.sh markerSize:=0.10
+SENSOR_SN=000030413612 bash tool/tron_handeye_bringup.sh
 
 bash tool/tron_handeye_bringup.sh tcp_source:=sdk_pose
 
@@ -579,7 +579,7 @@ cd ~/eagle/ros_ws && colcon build --packages-select tron_handeye_pkg tron_sim_pk
 
 ```bash
 cd ~/eagle/Embodied
-SENSOR_SN=000030413612 bash tool/tron_handeye_bringup.sh markerSize:=0.10
+SENSOR_SN=000030413612 bash tool/tron_handeye_bringup.sh
 ```
 
 **终端 2 — 采集：**
@@ -611,7 +611,7 @@ PUBLISH_EAGLE_BRIDGE=true bash tool/tron_handeye_apply_tf.sh   # 对接 Eagle �
 | 命令行参数 | `tool/detect_video.py`、`tool/export_video_frames.py` | `python tool/xxx.py --help` |
 | CLI 开关 | `run/*_3d.py` | 仅 `--ros`、`--ros-frame` |
 | Shell 环境变量 | `read_joints.sh`、`tron_handeye_*.sh`、`start_locateanything_server.sh` | `ROBOT_IP=... bash tool/xxx.sh` |
-| ROS launch 参数 | `tron_handeye_bringup.sh` 末尾 | `bash tool/tron_handeye_bringup.sh markerSize:=0.10` |
+| YAML 配置文件 | `config/tron_handeye.yaml` | 编辑后重启 bringup/calibrate |
 
 ---
 

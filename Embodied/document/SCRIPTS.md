@@ -556,7 +556,7 @@ Kinect（pyk4a）+ ArUco + 只读 TCP，标定 `base_Link` ↔ `rgb_camera_link`
 
 ```bash
 # 终端 1
-SENSOR_SN=你的序列号 bash tool/tron_handeye_bringup.sh markerSize:=0.10
+SENSOR_SN=你的序列号 bash tool/tron_handeye_bringup.sh
 
 # 终端 2
 bash tool/tron_handeye_calibrate.sh
