@@ -106,7 +106,7 @@ python tool/detect_by_text.py \
   --output result.jpg
 ```
 
-详细参数与 Kinect 工作流见 **[Embodied/document/SCRIPTS.md](Embodied/document/SCRIPTS.md)**。
+详细参数与 Kinect 工作流见 **[Embodied/document/BRINGUP.md](Embodied/document/BRINGUP.md)**（全量启动）· **[SCRIPTS.md](Embodied/document/SCRIPTS.md)**（参数详解）。
 
 ### 2. Kinect 录制 → 离线检测（推荐成片）
 
@@ -245,7 +245,8 @@ bash tool/read_gripper.sh
 
 | 文档 | 内容 |
 |------|------|
-| [SCRIPTS.md](Embodied/document/SCRIPTS.md) | 脚本启动指南、参数说明、性能参考 |
+| [BRINGUP.md](Embodied/document/BRINGUP.md) | **全量脚本 Bringup 总指南**（VLM / YOLO / ROS / TRON2 / 手眼） |
+| [SCRIPTS.md](Embodied/document/SCRIPTS.md) | 脚本参数详解、性能参考 |
 | [ARCHITECTURE.md](Embodied/document/ARCHITECTURE.md) | 系统架构与数据流 |
 | [SERVER_DEPLOY.md](Embodied/document/SERVER_DEPLOY.md) | H100 远程服务部署与运维 |
 | [DEV_NOTES.md](Embodied/document/DEV_NOTES.md) | 开发笔记与故障排查 |
