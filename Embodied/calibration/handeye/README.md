@@ -12,19 +12,24 @@ Embodied/calibration/handeye/
     └── joint_angles.csv          # 同次标定的关节记录（若有）
 ```
 
-## 采集时指定保存路径
+## 参数配置
+
+所有标定/bringup 参数（除 Kinect 序列号 `SENSOR_SN`）：
+
+```text
+ros_ws/src/tron_handeye_pkg/config/tron_handeye.yaml
+```
+
+- `handeye_calibration.min_num` — 最少采样数（默认 12，对齐 handeye_calibration）
+- `tron_aruco_pose_node.marker_size` — ArUco 边长（默认 0.064 m）
+
+## 采集
 
 ```bash
 bash tool/tron_handeye_calibrate.sh
 ```
 
-或：
-
-```bash
-ros2 run handeye_calibration handeye_calibration_node --ros-args \
-  -p result_save_path:=$HOME/eagle/Embodied/calibration/handeye \
-  ...
-```
+`result_save_path` 由脚本固定为本目录；其它标定参数来自 yaml。
 
 ## 加载标定 TF
 

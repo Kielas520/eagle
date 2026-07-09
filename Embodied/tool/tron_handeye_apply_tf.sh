@@ -20,15 +20,23 @@ if [ -z "$JSON" ] || [ ! -f "$JSON" ]; then
 fi
 
 JSON="$(readlink -f "$JSON")"
-BRIDGE="${PUBLISH_EAGLE_BRIDGE:-false}"
+BRIDGE="${PUBLISH_EAGLE_BRIDGE:-}"
 
 _handeye_deactivate_conda
 _handeye_source_ros
 
+CONFIG="$(_handeye_config_file)"
+
+echo "config: $CONFIG"
 echo "加载标定: $JSON"
-echo "publish_eagle_bridge: $BRIDGE"
+if [ -n "$BRIDGE" ]; then
+  echo "publish_eagle_bridge (env 覆盖): $BRIDGE"
+else
+  echo "publish_eagle_bridge: 使用 yaml 中 tron_handeye_static_tf.publish_eagle_bridge"
+fi
 
 exec ros2 launch tron_handeye_pkg tron_handeye_static_tf.launch.py \
+  config_file:="$CONFIG" \
   calibration_json:="$JSON" \
   publish_eagle_bridge:="$BRIDGE" \
   "${@:2}"
