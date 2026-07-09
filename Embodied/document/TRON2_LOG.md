@@ -244,6 +244,18 @@ bash tool/mirror_real_to_sim.sh --mode joints   # 需另开终端 launch RViz
 
 ---
 
+## 2026-07-09 Kinect ↔ base_Link 手眼标定
+
+新增 `tron_handeye_pkg` + `Embodied/tool/tron_handeye_bringup.sh`：
+
+- TRON2 无 RTDE 式 TCP 流 → `tron_tcp_pose_publisher` 只读关节 + FK → `/end_pose`（`base_Link`）
+- 标定复用 `~/handeye_calibration` 的 Kinect/ArUco/`handeye_calibration_node`
+- 相机帧沿用 `rgb_camera_link`，不在 Eagle 侧重复 optical 转换
+- **标定结果目录**：`Embodied/calibration/handeye/`（脚本 `tron_handeye_calibrate.sh` / `tron_handeye_apply_tf.sh`）
+- 文档：`TRON_HANDEYE.md`
+
+---
+
 ## 待办（未做）
 
 - [ ] Kinect ↔ TRON `base_Link` 手眼标定  

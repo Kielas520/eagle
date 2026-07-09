@@ -35,8 +35,10 @@ python run/detect_kinect_live_3d.py --ros
 | `tron_interfaces` | TRON2 `TronArmCmd` 消息 |
 | `tron_description` | TRON2 仿真 URDF |
 | `tron_sim_pkg` | RViz 双臂 IK 仿真 |
+| `tron_handeye_pkg` | TRON2 手眼标定（只读 TCP + 静态 TF） |
 
-TRON2 仿真详见 [Embodied/document/TRON_SIM.md](../Embodied/document/TRON_SIM.md)。
+TRON2 仿真详见 [Embodied/document/TRON_SIM.md](../Embodied/document/TRON_SIM.md)。  
+TRON2 手眼标定详见 [Embodied/document/TRON_HANDEYE.md](../Embodied/document/TRON_HANDEYE.md)。
 
 **快速体验（RViz 双臂仿真）**
 

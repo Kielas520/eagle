@@ -1,0 +1,3 @@
+# 手眼标定 bringup（conda locateanything 内安装）
+transforms3d>=0.4.1
+websocket-client>=1.0.0

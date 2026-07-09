@@ -1,0 +1,23 @@
+# TRON2 手眼标定（眼在手外）只读 TCP 发布
+# 标定结果默认目录：~/eagle/Embodied/calibration/handeye/
+
+tron_tcp_pose_publisher:
+  ros__parameters:
+    source: ws                    # ws=真机 WebSocket 只读；joint_states=仿真/外部关节源
+    arm: right                    # ArUco 固定在右臂 grasper_base_R_Link
+    frame_id: base_Link           # 与 SDK MoveP / TronArmCmd 一致
+    topic: /end_pose
+    rate_hz: 10.0
+    robot_ip: "10.192.1.2"
+    accid: "DACH_TRON2A_130"
+    ws_port: 5000
+    ws_timeout: 8.0
+    joint_states_topic: /joint_states
+
+tron_handeye_static_tf:
+  ros__parameters:
+    parent_frame: base_Link
+    camera_frame: rgb_camera_link   # 与 handeye_camera ArUco 一致，勿改 optical 约定
+    # 示例: ~/eagle/Embodied/calibration/handeye/YYYY-MM-DD/HH-MM-SS_calibration.json
+    calibration_json: ""
+    publish_eagle_bridge: false     # true 时额外发 rgb_camera_link→camera_color_optical_frame（REP-103）

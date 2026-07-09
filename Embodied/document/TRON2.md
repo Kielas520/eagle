@@ -35,6 +35,9 @@
 │   ├── read_gripper.sh
 │   ├── test_gripper.sh
 │   ├── mirror_real_to_sim.sh   # 真机姿态 → RViz 仿真镜像
+│   ├── tron_handeye_bringup.sh
+│   ├── tron_handeye_calibrate.sh
+│   ├── tron_handeye_apply_tf.sh
 │   ├── tron_read_joint_state_ws.py
 │   ├── tron_read_joint_state.py
 │   ├── tron_read_gripper_state_ws.py
@@ -56,10 +59,8 @@
 ## 3. 环境
 
 ```bash
-conda activate locateanything   # limxsdk 已安装在此环境
-# ROBOT_TYPE 已在 ~/.bashrc 中 export
-
-pip install websocket-client    # WebSocket 只读脚本
+conda activate locateanything
+pip install websocket-client    # WebSocket 只读脚本 / tron_handeye TCP
 # 若重装 limxsdk：
 pip install ~/models/limx/limxsdk-lowlevel/python3/amd64/limxsdk-4.0.2-py3-none-any.whl
 ```
@@ -170,6 +171,7 @@ bash tool/mirror_real_to_sim.sh --mode joints
 
 | 文档 | 内容 |
 |------|------|
+| [TRON_HANDEYE.md](TRON_HANDEYE.md) | **Kinect ↔ base_Link 眼在手外标定**（ArUco + 只读 TCP） |
 | [TRON_SIM.md](TRON_SIM.md) | **RViz 双臂仿真**（/tron/arm_cmd + IK） |
 | [TRON2_LOG.md](TRON2_LOG.md) | 问答、踩坑、实测结果 |
 | [SCRIPTS.md](SCRIPTS.md) | 全仓库脚本索引（含 Kinect） |

@@ -2,6 +2,8 @@
 
 本目录下的 Kinect + LocateAnything 推理脚本说明。工作目录均为 `Embodied/`。
 
+**全量 Bringup（含 YOLO、VLM、ROS、TRON2、手眼标定等全部脚本）→ [BRINGUP.md](BRINGUP.md)**
+
 ## 目录结构
 
 ```
@@ -23,6 +25,9 @@ Embodied/
 │   ├── read_gripper.sh             # TRON2 只读二指夹爪
 │   ├── test_gripper.sh             # TRON2 夹爪开合测试（会运动）
 │   ├── mirror_real_to_sim.sh       # 真机姿态 → RViz 仿真镜像
+│   ├── tron_handeye_bringup.sh     # 手眼标定 bringup（Kinect+ArUco+TCP）
+│   ├── tron_handeye_calibrate.sh   # 手眼标定采集（结果→calibration/handeye/）
+│   ├── tron_handeye_apply_tf.sh    # 加载标定 JSON → 静态 TF
 │   ├── tron_read_joint_state_ws.py
 │   ├── tron_read_joint_state.py
 │   ├── tron_read_gripper_state_ws.py
@@ -545,6 +550,21 @@ bash tool/mirror_real_to_sim.sh --mode tcp --duration 2
 
 脚本自动 `conda activate locateanything` + `source ~/eagle/ros_ws/setup_eagle_ros.sh`，用 conda `python` 运行（勿直接用 `ros2 run`）。
 
+### TRON2 手眼标定 Bringup
+
+Kinect（pyk4a）+ ArUco + 只读 TCP，标定 `base_Link` ↔ `rgb_camera_link`。完整启动步骤、参数与分终端流程见 **[TRON_HANDEYE_BRINGUP.md](TRON_HANDEYE_BRINGUP.md)**。
+
+```bash
+# 终端 1
+SENSOR_SN=你的序列号 bash tool/tron_handeye_bringup.sh markerSize:=0.10
+
+# 终端 2
+bash tool/tron_handeye_calibrate.sh
+
+# 标定完成后加载 TF
+bash tool/tron_handeye_apply_tf.sh
+```
+
 ---
 
 ## 相关文档
@@ -555,4 +575,7 @@ bash tool/mirror_real_to_sim.sh --mode tcp --duration 2
 - [SERVER_DEPLOY.md](SERVER_DEPLOY.md) — H100 远程服务部署与运维（含 SSH 隧道）
 - [DEV_NOTES.md](DEV_NOTES.md) — 故障排查与日志说明
 - [TRAINING.md](TRAINING.md) — 训练与微调
+- [TRON_SIM.md](TRON_SIM.md) — RViz 仿真与真机镜像
+- [BRINGUP.md](BRINGUP.md) — **全量脚本 Bringup 总指南**
+- [TRON_HANDEYE_BRINGUP.md](TRON_HANDEYE_BRINGUP.md) — 手眼标定详细参数
 - [../README.md](../README.md) — 官方 LocateAnything 说明
