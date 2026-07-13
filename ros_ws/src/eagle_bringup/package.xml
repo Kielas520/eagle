@@ -13,6 +13,7 @@
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>eagle_viz_pkg</exec_depend>
   <exec_depend>eagle_interfaces</exec_depend>
+  <exec_depend>tron_handeye_pkg</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>rviz_default_plugins</exec_depend>
 

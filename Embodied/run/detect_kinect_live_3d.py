@@ -6,19 +6,21 @@
     cd /home/bbncf305/eagle/Embodied
     python run/detect_kinect_live_3d.py
 
-ROS2 + RViz（Ubuntu 22.04 + Humble）：
-    # 终端 1：RViz 可视化
+ROS2 + RViz（Ubuntu 22.04 + Humble，base_Link 手眼 TF）：
+    # 终端 1：RViz + 手眼 TF（见 Embodied/document/BRINGUP.md §4.6）
     source ~/eagle/ros_ws/setup_eagle_ros.sh
     ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
 
-    # 终端 2：感知节点（发布 /eagle/object_pose 等）
+    # 终端 2：感知节点
     conda activate locateanything
     source ~/eagle/ros_ws/setup_eagle_ros.sh
     cd ~/eagle/Embodied
     python run/detect_kinect_live_3d.py --ros
 
+    # 终端 3（可选）：bash tool/mirror_real_to_sim.sh --mode joints
+
 输出坐标为相机光学系（米）：+X 右、+Y 下、+Z 前（camera_color_optical_frame）。
-RViz 中 world 坐标系原点在地面（相机下方 0.9m），由 viz 节点自动转换显示。
+RViz Fixed Frame = base_Link；详见 Embodied/document/ROS_DEPLOY.md
 """
 
 # =============================================================================

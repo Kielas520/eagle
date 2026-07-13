@@ -8,8 +8,8 @@
     cd /home/bbncf305/eagle/Embodied
     python run/detect_kinect_live_yolo_3d.py
 
-ROS2 + RViz（Ubuntu 22.04 + Humble）：
-    # 终端 1：RViz 可视化
+ROS2 + RViz（Ubuntu 22.04 + Humble，base_Link 手眼 TF）：
+    # 终端 1：RViz + 手眼 TF（自动加载最新 calibration JSON）
     source ~/eagle/ros_ws/setup_eagle_ros.sh
     ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
 
@@ -19,8 +19,13 @@ ROS2 + RViz（Ubuntu 22.04 + Humble）：
     cd ~/eagle/Embodied
     python run/detect_kinect_live_yolo_3d.py --ros
 
+    # 终端 3（可选）：真机 URDF 进 RViz
+    bash tool/mirror_real_to_sim.sh --mode joints
+
+    完整说明 → Embodied/document/BRINGUP.md §4.6、TRON_HANDEYE_BRINGUP.md §4.9
+
 输出坐标为相机光学系（米）：+X 右、+Y 下、+Z 前（camera_color_optical_frame）。
-RViz 中 Fixed Frame 请设为 world；位姿由 viz 节点自动转换到地面坐标系显示。
+RViz Fixed Frame = base_Link；物体 Marker 与相机视锥经手眼 TF 显示在机器人基座系。
 """
 
 # =============================================================================
@@ -74,38 +79,50 @@ DEBUG_DETECT_INTERVAL = 1.0
 #   [xyz cam] #1 (0.09,-0.02,0.63) @(743,342) | #2 (...)
 
 # ── 多目标跟踪器 ────────────────────────────────────────────────────────────
+#
+# 启动时静止物体 track_id 跳变，通常是 YOLO 前几帧间歇漏检 → 轨迹被删 → 重检分配新 ID。
+# 优先调：REQUIRE_RAW_DETECTION=False、BYTETRACK_BUFFER 加大、BUSINESS_LOST_GRACE 加大。
 
-# 跟踪器："bytetrack"（快，同款物体推荐）| "deepsort"（需 setuptools<82）
+# 跟踪器："bytetrack"（快，纯 IoU 关联，静止单目标推荐）
+#         "deepsort"（慢，含 ReID 外观特征，外观相似多目标时 ID 更稳；需 setuptools<82）
 TRACKER = "bytetrack"
 
-# DeepSORT 参数（TRACKER="deepsort" 时生效）
-DEEPSORT_MAX_AGE = 30
-DEEPSORT_N_INIT = 5
+# ── DeepSORT 参数（TRACKER="deepsort" 时生效，映射 supervision/deep_sort_realtime）──
+
+# max_age：轨迹连续多少帧未匹配到检测后删除（30fps 下 30≈1s；越大越能扛短暂漏检，但幽灵框残留更久）
+DEEPSORT_MAX_AGE = 60
+# n_init：需连续匹配多少帧才将轨迹标为「已确认」并输出（越大越抗单帧误检，但启动显示越慢）
+DEEPSORT_N_INIT = 3
+# max_iou_distance：检测与轨迹的最大 IoU 距离 = 1-IoU，0.7 即 IoU≥0.3 可匹配（越大框偏移容忍越高）
 DEEPSORT_MAX_IOU = 0.7
 
-# ByteTrack 参数（TRACKER="bytetrack" 时生效）
-# BYTETRACK_THRESH 应 <= YOLO_CONF
+# ── ByteTrack 参数（TRACKER="bytetrack" 时生效，映射 supervision.ByteTrack）────
+
+# track_activation_threshold：新建轨迹的最低检测置信度（应 ≤ YOLO_CONF；过高会晚建轨，过低易误检新 ID）
 BYTETRACK_THRESH = 0.12
-BYTETRACK_BUFFER = 45
-BYTETRACK_MATCH = 0.85
+# lost_track_buffer：轨迹丢失后保留多少帧等待重新关联（30fps 下 90≈3s；静止物体漏检后更易复用原 track_id）
+BYTETRACK_BUFFER = 90
+# minimum_matching_threshold：检测框与轨迹框的最小 IoU 匹配阈值（越高越严，框抖动大时可略降到 0.75–0.80）
+BYTETRACK_MATCH = 0.80
 
 # ── 业务 ID（按进入视野顺序 1/2/…，过滤幽灵轨迹）────────────────────────────
 
 USE_BUSINESS_ID = True
-# 连续命中帧数，达到后才分配业务 #1/#2（抑制单帧误检）
-BUSINESS_MIN_HITS = 5
+# 连续命中帧数，达到后才分配业务 #1/#2（抑制单帧误检；2–3 适合静止目标，5+ 适合传送带）
+BUSINESS_MIN_HITS = 2
 # 最小框面积（像素²），过小框视为噪声
-BUSINESS_MIN_AREA = 400
+BUSINESS_MIN_AREA = 200
 # 最大业务目标数；传送带两只鼠设 2；0 = 不限制
-BUSINESS_MAX_TRACKS = 2
-# 跟踪器 track_id 丢失多少帧后从内部表清除
-BUSINESS_LOST_GRACE = 45
+BUSINESS_MAX_TRACKS = 0
+# track_id 短暂丢失后，业务表保留映射多少帧（与 BYTETRACK_BUFFER 同量级，避免 ID 跳变后 #1 被清空重分）
+BUSINESS_LOST_GRACE = 90
 
 # ── 离开视野 / 框残留 ───────────────────────────────────────────────────────
 
-# True = 当前帧无 YOLO 检测时立即清除所有框（物体出画即消失）
-REQUIRE_RAW_DETECTION = True
-# 轨迹框须与当前帧 raw 检测 IoU >= 此值才显示，过滤跟踪器幽灵框
+# True = 当前帧 YOLO 无任何检测时立即清空轨迹（物体出画快，但启动/漏检时易丢 track_id）
+# False = 允许跟踪器在 YOLO 短暂漏检时沿用上一帧轨迹（静止物体启动 ID 更稳；真出画会多留几帧框）
+REQUIRE_RAW_DETECTION = False
+# 轨迹框须与当前帧 raw 检测 IoU >= 此值才保留（过滤跟踪器幽灵框；框抖动大时可降到 0.03）
 RAW_MATCH_IOU = 0.05
 # False = 无目标时卡尔曼不复用旧框滑行
 KALMAN_COAST_ON_EMPTY = False
@@ -161,7 +178,7 @@ RECORD_PATH = None
 MAX_SECONDS = 0
 # True = 无窗口（仅 ROS/录制）；False = tkinter 预览
 NO_DISPLAY = False
-# --ros 时发布 /eagle/object_pose、/eagle/debug_image；RViz Fixed Frame = world
+# --ros 时发布 /eagle/object_pose、/eagle/debug_image；RViz Fixed Frame = base_Link
 
 # =============================================================================
 # 程序实现（一般无需修改）
@@ -300,7 +317,7 @@ def main() -> int:
             print("Error: --ros 需要 ROS2 Humble 环境。", file=sys.stderr)
             return 1
         ros_pub = EagleRosPublisher(ros_label, frame_id=args.ros_frame)
-        print("ROS2 发布已启用，RViz Fixed Frame 请设为 world（由 launch 自动配置）")
+        print("ROS2 发布已启用，RViz Fixed Frame 请设为 base_Link（kinect_live_3d_viz.launch.py）")
 
     tracker_kwargs = {}
     if TRACKER.lower() == "deepsort":

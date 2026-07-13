@@ -2,6 +2,7 @@
   ros__parameters:
     topic: "/eagle/object_pose"
     marker_topic: "/eagle/object_pose_markers"
+    coordinate_mode: "world"
     world_frame: "world"
     camera_height_m: 1.525
     marker_scale: 0.03

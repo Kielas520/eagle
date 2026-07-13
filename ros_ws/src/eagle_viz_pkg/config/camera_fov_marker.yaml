@@ -1,0 +1,18 @@
+/**:
+  ros__parameters:
+    camera_frame: "camera_color_optical_frame"
+    marker_topic: "/eagle/camera_fov_markers"
+    camera_info_topic: "/eagle/camera_info"
+    fallback_camera_info_topic: "/rgb/camera_info"
+    near_m: 0.35
+    far_m: 2.0
+    default_width: 1280
+    default_height: 720
+    default_fx: 922.0
+    default_fy: 922.0
+    default_cx: 640.0
+    default_cy: 360.0
+    line_width: 0.015
+    show_faces: true
+    face_color_a: 0.12
+    publish_hz: 2.0

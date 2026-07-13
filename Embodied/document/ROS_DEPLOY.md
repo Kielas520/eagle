@@ -6,22 +6,24 @@
 
 ## 1. 架构概览
 
-与 Magpie 不同，Eagle 当前阶段**不依赖** `azure_kinect_ros_driver`：Kinect 仍由 `pyk4a` 直接取流（`run/detect_kinect_live_3d.py`），仅将结果发布为 ROS Topic。
+与 Magpie 不同，Eagle 当前阶段**不依赖** `azure_kinect_ros_driver`：Kinect 仍由 `pyk4a` 直接取流（`run/detect_kinect_live_*_3d.py`），仅将结果发布为 ROS Topic。
+
+**RViz 坐标系（2026-07 起）**：使用手眼标定 **`base_Link`**，不再使用假 `world` + `camera_height_m`。
 
 ```
-run/detect_kinect_live_3d.py --ros
-    │ pyk4a 取流 + VLM + OSTrack + 深度反投影
-    ├─► /eagle/object_pose          (eagle_interfaces/ObjectPoseArray)
-    ├─► /eagle/debug_image          (sensor_msgs/Image，带框标注)
-    ├─► /eagle/camera_info          (sensor_msgs/CameraInfo)
-    └─► TF: camera_color_optical_frame → <目标名>_0
+run/detect_kinect_live_yolo_3d.py --ros   （或 detect_kinect_live_3d.py --ros）
+    │ pyk4a 取流 + 检测 + 深度反投影
+    ├─► /eagle/object_pose          (eagle_interfaces/ObjectPoseArray, 光学系)
+    ├─► /eagle/debug_image          (sensor_msgs/Image)
+    └─► /eagle/camera_info          (sensor_msgs/CameraInfo)
 
-eagle_viz_pkg（由 launch 启动）
-    ├─► world_frame_node            TF: world → camera_color_optical_frame（高度见 yaml）
-    └─► object_pose_marker_node     cam XYZ → world 显示
+kinect_live_3d_viz.launch.py
+    ├─► tron_handeye_static_tf      TF: base_Link → rgb_camera_link → camera_color_optical_frame
+    ├─► object_pose_marker_node     物体 Marker（经 TF 显示在 base_Link）
+    ├─► camera_fov_marker_node      相机梯形视锥 /eagle/camera_fov_markers
+    └─► rviz2                       Fixed Frame: base_Link
 
-RViz2
-    Fixed Frame: world（Z 向上，原点在地面）
+可选: mirror_real_to_sim.sh --mode joints   真机 URDF → /joint_states → RViz 机器人模型
 ```
 
 **坐标系**：
@@ -29,9 +31,7 @@ RViz2
 | 系 | 说明 |
 |----|------|
 | `camera_color_optical_frame` | 检测输出：+X 右、+Y 下、+Z 前 |
-| `world` | RViz 显示：Z 向上，**原点在地面**，相机高度见 yaml（默认 1.525m） |
-
-转换：`world_z = camera_height_m - cam_z`（`camera_height_m` 在 `object_pose_marker.yaml` 中配置）
+| `base_Link` | TRON 机器人基座；RViz Fixed Frame；由手眼标定 JSON 与相机光学系桥接 |
 
 ---
 
@@ -76,43 +76,56 @@ source setup_eagle_ros.sh
 
 ## 4. 启动与验证
 
-### 终端 1：RViz 可视化栈
+**前提**：已完成 TRON2 手眼标定，`Embodied/calibration/handeye/.../*_calibration.json` 存在。  
+详见 [TRON_HANDEYE_BRINGUP.md](TRON_HANDEYE_BRINGUP.md) §4.9、[BRINGUP.md](BRINGUP.md) §4.6。
+
+### 终端 1：RViz + 手眼 TF + 相机视锥
 
 ```bash
 source ~/eagle/ros_ws/setup_eagle_ros.sh
 ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
 ```
 
-将自动启动：
-- `eagle_camera_static_tf` — 相机静态 TF
-- `eagle_object_pose_marker_node` — 3D Marker 转换
-- `rviz2` — 加载 `eagle_3d.rviz` 配置
+指定标定 JSON（可选）：
 
-### 终端 2：感知节点（验证脚本）
+```bash
+ros2 launch eagle_bringup kinect_live_3d_viz.launch.py \
+  calibration_json:=/path/to/xxx_calibration.json
+```
+
+将自动启动：
+- `tron_handeye_static_tf` — `base_Link` → `rgb_camera_link` → `camera_color_optical_frame`
+- `eagle_object_pose_marker_node` — 物体 3D Marker
+- `eagle_camera_fov_marker_node` — 梯形视锥 `/eagle/camera_fov_markers`
+- `rviz2` — `eagle_3d.rviz`（Fixed Frame = `base_Link`）
+
+> 勿与 `tron_handeye_apply_tf.sh` 同时运行。
+
+### 终端 2：YOLO 3D 感知
 
 ```bash
 conda activate locateanything
+source ~/eagle/ros_ws/setup_eagle_ros.sh
 cd ~/eagle/Embodied
-
-# 先按 SCRIPTS.md 修改脚本顶部配置（TEXT、MODEL_PATH 等）
-python run/detect_kinect_live_3d.py --ros
+python run/detect_kinect_live_yolo_3d.py --ros
 ```
 
-### 终端 3：检查 Topic（可选）
+（VLM 管线：`python run/detect_kinect_live_3d.py --ros`）
+
+### 终端 3（可选）：真机 URDF 进 RViz
 
 ```bash
-source /opt/ros/humble/setup.bash
-source ~/eagle/ros_ws/install/setup.bash
+cd ~/eagle/Embodied
+bash tool/mirror_real_to_sim.sh --mode joints
+```
 
+### 自检（另开终端）
+
+```bash
+source ~/eagle/ros_ws/setup_eagle_ros.sh
 ros2 topic list | grep eagle
-# 应看到:
-#   /eagle/camera_info
-#   /eagle/debug_image
-#   /eagle/object_pose
-#   /eagle/object_pose_markers
-
 ros2 topic hz /eagle/object_pose
-ros2 topic echo /eagle/object_pose --once
+ros2 run tf2_ros tf2_echo base_Link camera_color_optical_frame
 ```
 
 ---
@@ -123,36 +136,28 @@ launch 已预加载 `eagle_3d.rviz`，默认包含以下 Display：
 
 | Display | Topic / 设置 | 作用 |
 |---------|-------------|------|
-| **Fixed Frame** | `world` | 地面 z=0，Z 向上 |
-| **Grid** | Reference Frame = `world` | 地面参考网格 |
-| **TF** | `world` + `camera_color_optical_frame` | 相机高度见 yaml |
-| **ObjectPoseMarkers** | `/eagle/object_pose_markers` | 地面上的物体 + 相机射线 |
+| **Fixed Frame** | `base_Link` | 机器人基座（手眼标定） |
+| **Grid** | Reference Frame = `base_Link` | 地面参考网格 |
+| **TF** | `base_Link`、`rgb_camera_link`、`camera_color_optical_frame` | 手眼 TF 链 |
+| **CameraFov** | `/eagle/camera_fov_markers` | 相机梯形视锥 |
+| **ObjectPoseMarkers** | `/eagle/object_pose_markers` | 检测物体 + 射线 |
 | **DebugImage** | `/eagle/debug_image` | 带检测框的 2D 图像 |
 
 ### 坐标系说明
 
-检测输出 `cam XYZ` 为光学系。RViz 转换为 world：
+检测脚本发布的光学系 XYZ（`camera_color_optical_frame`）。Marker 经 TF 变换后在 RViz 中以 **`base_Link`** 显示；物体标签同时显示 `base:` 与 `cam:` 坐标。
 
-| 轴 | world 含义 |
-|----|-----------|
-| X/Y | 地面水平位置 |
-| Z | 高度（0 = 地面，相机高度见 yaml） |
+### 调整视锥远近
 
-示例 `(-0.039, 0.063, 0.636)` → world `(-0.04, 0.06, 0.89)`（1.525 - 0.636）
+编辑 `ros_ws/src/eagle_viz_pkg/config/camera_fov_marker.yaml` 中 `near_m` / `far_m`，重启 launch 即可。
 
-### 调整相机高度
+### 旧版 world 模式（legacy）
 
-编辑 `ros_ws/src/eagle_viz_pkg/config/object_pose_marker.yaml` 中的 `camera_height_m`，然后重新编译并重启 launch：
-
-```bash
-cd ~/eagle/ros_ws && colcon build --symlink-install --packages-select eagle_viz_pkg eagle_bringup
-source ~/eagle/ros_ws/setup_eagle_ros.sh
-ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
-```
+若需假 `world` 地面坐标，使用 `object_pose_marker.yaml`（`coordinate_mode: world`）并自行启动 `world_frame_node`；**手眼验证请用默认 base_Link 流程**。
 
 ### 手动添加 Display（若配置丢失）
 
-1. 打开 RViz2，**Fixed Frame** 设为 `world`
+1. 打开 RViz2，**Fixed Frame** 设为 `base_Link`
 2. 点击 **Add** → **By topic**：
    - `/eagle/object_pose_markers` → **MarkerArray**
    - `/eagle/debug_image` → **Image**
@@ -201,7 +206,7 @@ ros_ws/src/
 |------|------|------|
 | `--ros` 报 ImportError | 未 source ROS2 | `source /opt/ros/humble/setup.bash` |
 | RViz 无 Marker | 感知节点未运行 | 确认 `run/detect_kinect_live_3d.py --ros` 在跑 |
-| RViz Fixed Frame 报红 | TF 未发布 | 确认 launch 中 `camera_static_tf_node` 已启动 |
+| RViz Fixed Frame 报红 | TF 未发布 | 确认 `kinect_live_3d_viz.launch.py` 已启动且标定 JSON 存在；`tf2_echo base_Link camera_color_optical_frame` |
 | 球体位置不对 | 深度无效 | 检查 Kinect 深度对齐；调 `DEPTH_ROI_SHRINK` |
 | 节点互相看不到 | DOMAIN ID 不一致 | 各终端 `echo $ROS_DOMAIN_ID` 保持一致 |
 | Marker 闪烁 | lifetime 太短 | 调大 `eagle_viz_pkg/config/object_pose_marker.yaml` 中 `marker_lifetime_sec` |
