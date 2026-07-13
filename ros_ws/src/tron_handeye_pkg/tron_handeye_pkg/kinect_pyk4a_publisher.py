@@ -82,6 +82,33 @@ def _open_kinect(serial: str, fps: int, resolution: str, device_index: int = -1)
     return k4a
 
 
+def _apply_color_controls(
+    k4a: PyK4A,
+    *,
+    exposure_auto: bool,
+    exposure_us: int,
+    gain: int,
+    whitebalance_auto: bool,
+    whitebalance_k: int,
+    logger,
+) -> None:
+    """启动后设置彩色相机曝光，减轻近距反光/过曝导致 ArUco 丢检。"""
+    try:
+        k4a.whitebalance_mode_auto = whitebalance_auto
+        if not whitebalance_auto:
+            k4a.whitebalance = int(whitebalance_k // 10 * 10)
+
+        k4a.exposure_mode_auto = exposure_auto
+        if not exposure_auto:
+            k4a.exposure = int(exposure_us)
+            k4a.gain = int(gain)
+
+        mode = "auto" if exposure_auto else f"manual exp={exposure_us}us gain={gain}"
+        logger.info(f"Kinect 彩色曝光: {mode}")
+    except Exception as exc:
+        logger.warning(f"Kinect 彩色曝光设置失败（继续 auto）: {exc}")
+
+
 def _intrinsics(k4a: PyK4A) -> tuple[np.ndarray, np.ndarray, int, int]:
     k = np.array(k4a.calibration.get_camera_matrix(CalibrationType.COLOR), dtype=np.float64)
     d = np.array(k4a.calibration.get_distortion_coefficients(CalibrationType.COLOR), dtype=np.float64)
@@ -106,15 +133,34 @@ class KinectPyk4aPublisher(Node):
         self.declare_parameter("camera_frame", "rgb_camera_link")
         self.declare_parameter("image_topic", "/rgb/image_raw")
         self.declare_parameter("camera_info_topic", "/rgb/camera_info")
+        self.declare_parameter("color_exposure_auto", True)
+        self.declare_parameter("color_exposure_us", 2500)
+        self.declare_parameter("color_gain", 128)
+        self.declare_parameter("color_whitebalance_auto", True)
+        self.declare_parameter("color_whitebalance_k", 4500)
 
         fps = int(self.get_parameter("fps").value)
         resolution = str(self.get_parameter("color_resolution").value)
         self._frame_id = str(self.get_parameter("camera_frame").value)
         image_topic = str(self.get_parameter("image_topic").value)
         info_topic = str(self.get_parameter("camera_info_topic").value)
+        exposure_auto = bool(self.get_parameter("color_exposure_auto").value)
+        exposure_us = int(self.get_parameter("color_exposure_us").value)
+        color_gain = int(self.get_parameter("color_gain").value)
+        wb_auto = bool(self.get_parameter("color_whitebalance_auto").value)
+        wb_k = int(self.get_parameter("color_whitebalance_k").value)
 
         self.get_logger().info(f"打开 Kinect pyk4a serial={serial} fps={fps} res={resolution}")
         self._k4a = _open_kinect(serial, fps, resolution, device_index)
+        _apply_color_controls(
+            self._k4a,
+            exposure_auto=exposure_auto,
+            exposure_us=exposure_us,
+            gain=color_gain,
+            whitebalance_auto=wb_auto,
+            whitebalance_k=wb_k,
+            logger=self.get_logger(),
+        )
         k, d, w, h = _intrinsics(self._k4a)
         self._bridge = CvBridge()
         self._info = CameraInfo()

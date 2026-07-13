@@ -45,7 +45,7 @@ colcon build --symlink-install \
 source ~/eagle/ros_ws/setup_eagle_ros.sh
 ```
 
-手眼标定额外依赖：`bash ~/eagle/ros_ws/scripts/install_handeye_deps.sh`，并编译 `~/handeye_calibration`。
+手眼标定额外依赖：`install_handeye_deps.sh`、`install_kinect_ros_driver.sh`，并编译 `~/handeye_calibration`。
 
 ---
 
@@ -167,7 +167,7 @@ cd ~/eagle/Embodied
 pip install -r requirements-yolo-track.txt   # 首次
 
 # 改 run/detect_kinect_live_yolo.py 顶部 YOLO_MODEL / TARGET_CLASSES
-python run/detect_kinect_live_yolo.py
+python run/detect_kinect_live_yolo_3d.py
 ```
 
 ### 场景 F — 远程 VLM（本机 Kinect + H100 推理）
@@ -252,21 +252,16 @@ bash tool/mirror_real_to_sim.sh --mode tcp --duration 2
 ```bash
 # 终端 1
 cd ~/eagle/Embodied
-conda activate locateanything
 SENSOR_SN=000030413612 bash tool/tron_handeye_bringup.sh
 
-bash tool/tron_handeye_bringup.sh tcp_source:=sdk_pose
-
-# 终端 2
-cd ~/eagle/Embodied
-conda activate locateanything
+# 终端 2（手动拖臂，Enter 采样，q 保存）
 bash tool/tron_handeye_calibrate.sh
 
-# 完成后
+# 完成后（或 RViz 验证见 TRON_HANDEYE_BRINGUP.md §4.9）
 bash tool/tron_handeye_apply_tf.sh
 ```
 
-详见 [TRON_HANDEYE_BRINGUP.md](TRON_HANDEYE_BRINGUP.md)。
+详见 [TRON_HANDEYE_BRINGUP.md](TRON_HANDEYE_BRINGUP.md) **标定操作手册**。
 
 ---
 
@@ -468,38 +463,60 @@ MODEL=yolov8s.pt IMGSZ=1280 EPOCHS=100 BATCH=8 bash tool/train_yolo_mouse.sh
 
 ---
 
-### 4.6 ROS2 + RViz 3D 可视化
+### 4.6 ROS2 + RViz 3D 可视化（base_Link + 手眼标定）
 
-**终端 1 — RViz 栈：**
+`kinect_live_3d_viz.launch.py` 已集成手眼标定 TF（**不再使用假 `world` 坐标系**）。  
+Fixed Frame = **`base_Link`**；需先完成手眼标定（§4.8），JSON 默认自动取 `calibration/handeye/` 下最新文件。
+
+**终端 1 — RViz + 手眼 TF + 相机视锥：**
 
 ```bash
 source ~/eagle/ros_ws/setup_eagle_ros.sh
 ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
 ```
 
-**终端 2 — 感知节点（二选一）：**
+或指定标定 JSON：
+
+```bash
+ros2 launch eagle_bringup kinect_live_3d_viz.launch.py \
+  calibration_json:=/home/bbncf305/eagle/Embodied/calibration/handeye/2026-07-10/2026-07-10_11-16-14_calibration.json
+```
+
+launch 自动启动：`tron_handeye_static_tf`（`base_Link` → `rgb_camera_link` → `camera_color_optical_frame`）、物体 Marker、**相机梯形视锥**（`/eagle/camera_fov_markers`）、RViz。
+
+> **勿与** `tron_handeye_apply_tf.sh` **同时运行**（会重复发布 TF）。仅要 TF、不要 RViz 时再用 apply_tf。
+
+**终端 2 — YOLO 3D 感知：**
 
 ```bash
 conda activate locateanything
 source ~/eagle/ros_ws/setup_eagle_ros.sh
 cd ~/eagle/Embodied
-
-# VLM 管线
-python run/detect_kinect_live_3d.py --ros
-
-# 或 YOLO 管线
 python run/detect_kinect_live_yolo_3d.py --ros
 ```
 
-**终端 3 — 自检：**
+（VLM 管线将 `detect_kinect_live_yolo_3d.py` 换为 `detect_kinect_live_3d.py --ros`。）
+
+**终端 3（可选）— 真机 URDF 进 RViz：**
+
+```bash
+cd ~/eagle/Embodied
+bash tool/mirror_real_to_sim.sh --mode joints
+```
+
+RViz 中可对照 **机器人模型 / 检测球 / 相机视锥** 是否一致。`mirror_real_to_sim.sh` 自动 conda + source ROS。
+
+**自检（另开终端）：**
 
 ```bash
 source ~/eagle/ros_ws/setup_eagle_ros.sh
 ros2 topic hz /eagle/object_pose
-ros2 topic echo /eagle/object_pose --once
+ros2 run tf2_ros tf2_echo base_Link camera_color_optical_frame
 ```
 
-发布 Topic：`/eagle/object_pose`、`/eagle/debug_image`、`/eagle/camera_info`、`/eagle/object_pose_markers`。
+发布 Topic：`/eagle/object_pose`、`/eagle/debug_image`、`/eagle/camera_info`、`/eagle/object_pose_markers`、`/eagle/camera_fov_markers`。
+
+详见 [ROS_DEPLOY.md](ROS_DEPLOY.md)、标定验证 [TRON_HANDEYE_BRINGUP.md](TRON_HANDEYE_BRINGUP.md) §4.9。
 
 ---
 
@@ -566,14 +583,23 @@ bash tool/mirror_real_to_sim.sh --mode tcp --duration 2
 
 ### 4.8 手眼标定（TRON2 + Kinect + ArUco）
 
+> **逐步操作** → [TRON_HANDEYE_BRINGUP.md](TRON_HANDEYE_BRINGUP.md) **「标定操作手册（快速上手）」**  
+> 结果目录说明 → [calibration/handeye/README.md](../calibration/handeye/README.md)
+
+Kinect 经 **azure_kinect_ros_driver**（内参 + URDF）；ArUco 为 **handeye opencv_aruco_pose_node**。
+
 一次性准备：
 
 ```bash
 bash ~/eagle/ros_ws/scripts/install_handeye_deps.sh
+bash ~/eagle/ros_ws/scripts/install_kinect_ros_driver.sh
 cd ~/handeye_calibration && colcon build --symlink-install
 cd ~/eagle/ros_ws && colcon build --packages-select tron_handeye_pkg tron_sim_pkg tron_description \
   --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
+conda activate locateanything && pip install opencv-python websocket-client
 ```
+
+标定前：量 ArUco 边长 → 写入 `config/tron_handeye.yaml` 的 `marker_size`；板固定 **右臂 TCP**。
 
 **终端 1 — Bringup：**
 
@@ -582,22 +608,27 @@ cd ~/eagle/Embodied
 SENSOR_SN=000030413612 bash tool/tron_handeye_bringup.sh
 ```
 
-**终端 2 — 采集：**
+**终端 2 — 采集**（手动拖臂，Enter 采样，≥12 组，q 保存）：
 
 ```bash
 cd ~/eagle/Embodied
 bash tool/tron_handeye_calibrate.sh
-# Enter=采样  d=撤销  q=保存
 ```
 
-**加载 TF：**
+**加载 TF（仅单独要 TF、不跑 RViz 时）：**
 
 ```bash
 bash tool/tron_handeye_apply_tf.sh
 PUBLISH_EAGLE_BRIDGE=true bash tool/tron_handeye_apply_tf.sh   # 对接 Eagle 感知
 ```
 
+若已用 `kinect_live_3d_viz.launch.py`，**无需再跑** apply_tf（launch 内已含 TF）。
+
+**标定结果在 RViz 中验证（推荐，三终端）** → [TRON_HANDEYE_BRINGUP.md](TRON_HANDEYE_BRINGUP.md) §4.9
+
 结果：`Embodied/calibration/handeye/YYYY-MM-DD/*_calibration.json`
+
+**pyk4a → Azure ROS 驱动迁移复盘**（识别问题根因）→ [calibration/handeye/logs/2026-07-10_pyk4a_vs_azure_ros_driver.log](../calibration/handeye/logs/2026-07-10_pyk4a_vs_azure_ros_driver.log)
 
 完整参数、launch 透传、故障排查 → [TRON_HANDEYE_BRINGUP.md](TRON_HANDEYE_BRINGUP.md)
 
@@ -628,7 +659,7 @@ Kinect (pyk4a) ─────┼─ detect_kinect_live.py（VLM+OSTrack 2D）
 VLM 算力不足 ──► shell/start_locateanything_server.sh + VLM_BACKEND=remote
 
 TRON2 真机 ────► read_joints / read_gripper / mirror_real_to_sim
-标定 base↔cam ► tron_handeye_bringup + calibrate + apply_tf
+标定 base↔cam ► tron_handeye_bringup + calibrate → kinect_live_3d_viz + yolo_3d --ros
 ```
 
 | 需求 | 推荐脚本 |
@@ -636,7 +667,7 @@ TRON2 真机 ────► read_joints / read_gripper / mirror_real_to_sim
 | 快速验模型 | `tool/detect_by_text.py` |
 | 离线成片 | `record_kinect.py` → `detect_video.py` |
 | 实时跟手（开放词汇） | `run/detect_kinect_live.py` + OSTrack |
-| 实时 3D + RViz | `kinect_live_3d_viz.launch.py` + `detect_kinect_live_3d.py --ros` |
+| 实时 3D + RViz（手眼 base_Link） | `kinect_live_3d_viz.launch.py` + `detect_kinect_live_yolo_3d.py --ros`（+ 可选 `mirror_real_to_sim.sh`） |
 | 低延迟固定类别 | `run/detect_kinect_live_yolo_3d.py` |
 | 远程 GPU 推理 | `shell/start_locateanything_server.sh` + `VLM_BACKEND=remote` |
 | 自训练 mouse | [YOLO_TRAIN.md](YOLO_TRAIN.md) + `train_yolo_mouse.sh` |
@@ -654,7 +685,7 @@ TRON2 真机 ────► read_joints / read_gripper / mirror_real_to_sim
 | VLM 很慢 | 降 `INFER_SCALE`；或 `VLM_BACKEND=remote` |
 | YOLO 检不到 mouse | COCO 类精度有限 → 自训练，见 YOLO_TRAIN.md |
 | TRON2 无数据 | 连热点、`ping 10.192.1.2`、`pip install websocket-client` |
-| `kinect_pyk4a / ArUco 崩溃` | launch 已用 conda python 启动；确认 `conda activate locateanything` 且有 pyk4a、opencv>=4.7 |
+| 手眼 ArUco 无输出 / 崩溃 | 确认 `install_kinect_ros_driver.sh` 已编译；`locateanything` 内 `opencv-python>=4.7` |
 | `缺少 tf_transformations` | `pip install transforms3d`；或 `sudo apt install python3-transforms3d` |
 
 ---

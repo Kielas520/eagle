@@ -24,6 +24,11 @@ _handeye_source_ros() {
     echo "  cd ${HANDEYE_WS} && colcon build --symlink-install" >&2
     return 1
   fi
+  AZURE_KINECT_WS="${AZURE_KINECT_WS:-${HOME}/Azure_Kinect_ROS_Driver}"
+  if [ -f "${AZURE_KINECT_WS}/install/setup.bash" ]; then
+    # shellcheck disable=SC1091
+    source "${AZURE_KINECT_WS}/install/setup.bash"
+  fi
   set -e
   export HANDEYE_WS
   _handeye_prepend_conda_pythonpath
@@ -59,16 +64,22 @@ _handeye_prepend_conda_pythonpath() {
 _handeye_check_deps() {
   local missing=0
 
-  if ! python3 -c "import pyk4a" 2>/dev/null; then
-    echo "[error] 缺少 pyk4a（conda locateanything）" >&2
-    echo "  conda activate locateanything" >&2
+  if ! ros2 pkg prefix azure_kinect_ros_driver >/dev/null 2>&1; then
+    echo "[error] 未找到 azure_kinect_ros_driver" >&2
+    echo "  bash ~/eagle/ros_ws/scripts/install_kinect_ros_driver.sh" >&2
+    echo "  或设置 AZURE_KINECT_WS 并 source 其 install/setup.bash" >&2
     missing=1
   fi
 
-  if ! python3 -c "import cv2; import cv2.aruco as a; assert hasattr(a, 'ArucoDetector')" 2>/dev/null; then
-    echo "[error] OpenCV 过旧或无 ArucoDetector（需要 OpenCV>=4.7，conda opencv 4.11+）" >&2
-    python3 -c "import cv2; print('  cv2', cv2.__version__, cv2.__file__)" 2>/dev/null || true
-    echo "  conda activate locateanything && pip install opencv-python transforms3d" >&2
+  local aruco_python="${HANDEYE_CONDA_PYTHON:-${HOME}/miniconda3/envs/locateanything/bin/python}"
+  if [ ! -x "$aruco_python" ]; then
+    aruco_python="$(command -v python3)"
+  fi
+  if ! "$aruco_python" -c "import cv2; import cv2.aruco as a; assert hasattr(a, 'ArucoDetector')" 2>/dev/null; then
+    echo "[error] OpenCV 过旧或无 ArucoDetector（opencv_aruco_pose_node 需要 OpenCV>=4.7）" >&2
+    "$aruco_python" -c "import cv2; print('  cv2', cv2.__version__, cv2.__file__)" 2>/dev/null || true
+    echo "  conda activate locateanything && pip install opencv-python" >&2
+    echo "  或 export HANDEYE_CONDA_PYTHON=/path/to/python" >&2
     missing=1
   fi
 

@@ -1,55 +1,80 @@
 # TRON2 手眼标定统一参数
-# 默认值对齐 ~/handeye_calibration（ur_kinect_bringup + aruco.yaml + calibrate.yaml）
+# ArUco / Kinect 默认值对齐 ~/handeye_calibration（ur_kinect_bringup + aruco.yaml + calibrate.yaml）
 #
-# 修改本文件后重启 bringup / calibrate / apply_tf 即可生效。
-# Kinect 序列号：仅环境变量 SENSOR_SN（含前导零），勿写入本文件。
-# Kinect 设备索引（多机）：环境变量 KINECT_DEVICE_ID，默认 -1=自动按序列号查找。
+# ── 使用说明 ────────────────────────────────────────────────────────────────
+# · 改本文件 → 保存 → 重启 bringup / calibrate / apply_tf（symlink-install 下无需 colcon build）
+# · 自定义路径: export TRON_HANDEYE_CONFIG=/path/to/my.yaml
+# · 覆盖单个 launch 参数: bash tool/tron_handeye_bringup.sh config_file:=/path/to/my.yaml
+# · Kinect 序列号: 仅环境变量 SENSOR_SN（含前导零），勿写在本文件
+#
+# ── 典型现象 → 先改哪里 ───────────────────────────────────────────────────
+# · /aruco_single/pose 无数据      → marker_size、dictionary、光照、ArUco 是否在视野内
+# · ArUco 坐标乱飘 / 距离不对      → marker_size 须与实物黑色边框边长一致（用尺量）
+# · rqt / 标定终端卡顿             → kinect fps 降到 5；color_resolution 降到 720P
+# · /end_pose 无数据               → robot_ip / accid、连真机热点、source 保持 ws
+# · 标定后 RViz 布局与实物不符     → ① 查 TCP 源与安装臂；② publish_eagle_bridge 勿随意开
+# · ArUco 在左臂                   → tron_tcp_pose_publisher.arm: left
+#
+# ── 参数块与脚本对应 ───────────────────────────────────────────────────────
+# tron_handeye_bringup      → tool/tron_handeye_bringup.sh
+# azure_kinect + aruco + tcp → 同上（Kinect 驱动 + ArUco + TCP 三个 ROS 节点）
+# tron_handeye_static_tf    → tool/tron_handeye_apply_tf.sh / publish_calib_tf
+# handeye_calibration       → tool/tron_handeye_calibrate.sh
 
-# ── bringup launch 开关（非 ROS 节点参数，由 launch 读取）──────────────────
+# ── bringup launch 开关（由 launch 读取，非 ROS 节点参数）────────────────────
 tron_handeye_bringup:
   ros__parameters:
+    # 标定完成后是否在 bringup 里一并加载静态 TF（一般标定阶段保持 false）
     publish_calib_tf: false
+    # 与 publish_calib_tf 配合；空则 apply_tf.sh 自动找最新 JSON
     calibration_json: ""
+    # 是否发布 rgb_camera_link → camera_color_optical_frame（REP-103）
+    # false（推荐）：标定 JSON 与 solvePnP 同为光学/pinhole 语义，再开 bridge 会重复变换
+    # kinect_live_3d_viz.launch.py 会自行设 publish_eagle_bridge=true，与此处独立
     publish_eagle_bridge: false
 
-# ── Kinect pyk4a（对齐 handeye azure_kinect.launch：fps=5, color_resolution=1536P）──
-kinect_pyk4a_publisher:
+# ── Azure Kinect ROS 驱动（对齐 handeye_camera/azure_kinect.launch.py）────────
+# 内参 / TF 由驱动 + URDF 发布；话题 /rgb/image_raw、/rgb/camera_info，frame rgb_camera_link
+# 序列号仅环境变量 SENSOR_SN（含前导零），勿写在本文件
+azure_kinect:
   ros__parameters:
-    fps: 5                        # 手眼标定 5fps 足够；↑ 会加重 rqt/ArUco CPU 负担
-    color_resolution: "720P"       # 720P | 1080P | 1440P | 1536P
-    camera_frame: rgb_camera_link
-    image_topic: /rgb/image_raw
-    camera_info_topic: /rgb/camera_info
+    # 帧率：5 | 15 | 30。标定/ArUco 推荐 5；近距不稳时可试 720P + 关自动曝光（驱动参数）
+    fps: 5
+    # 彩色分辨率：720P | 1080P | 1440P | 1536P（与 handeye ur_kinect_bringup 默认一致）
+    color_resolution: "1536P"
 
-# ── ArUco（对齐 handeye_camera/config/aruco.yaml）────────────────────────
-tron_aruco_pose_node:
+# ── ArUco（handeye_camera/opencv_aruco_pose_node，对齐 config/aruco.yaml）──
+# 预览: rqt_image_view → /aruco_single/result
+opencv_aruco_pose_node:
   ros__parameters:
     image: /rgb/image_raw
     camera_info: /rgb/camera_info
     pose_topic: /aruco_single/pose
     result_topic: /aruco_single/result
+    # 仅作日志记录；检测逻辑与 handeye 原版一致——取视野内面积最大的 marker，不按 ID 过滤
     marker_id: 0
-    marker_size: 0.10              # 黑色边框边长（米），须与实物一致
+    # 【最重要】黑色边框边长（米），须用尺量实物；错 1 mm 可导致 PnP 比例误差 ~1.5%
+    # handeye 默认 0.064；当前板若 10 cm 则 0.10
+    marker_size: 0.10
+    # 字典须与打印的 ArUco 一致：DICT_4X4_50 | DICT_4X4_100 | DICT_4X4_250 | DICT_4X4_1000 | DICT_5X5_1000
     dictionary: DICT_4X4_1000
+    # 发布的 PoseStamped.frame_id；须与 kinect camera_frame、标定 static_tf 子帧一致
     camera_frame: rgb_camera_link
-    # 抗误检（键盘键帽等假阳性）
-    min_marker_perimeter_rate: 0.05
-    error_correction_rate: 0.25
-    min_marker_area_px: 1200.0
-    min_squareness: 0.65              # 四边 min/max 长度比，越大越方（1.0=正方）
-    max_reproj_error_px: 2.5
-    max_pose_jump_m: 0.06
-    max_angle_jump_deg: 20.0
-    draw_all_detections: false
-    publish_rejected_overlay: true
-    result_max_fps: 8.0            # /aruco_single/result 预览上限帧率（rqt 更流畅）
-    result_scale: 0.5              # 预览缩小比例（0.5=640×360），检测仍用原图
 
-# ── TRON2 只读 TCP（手眼标定推荐 source=ws → grasper_base_*）──────────────
+# ── TRON2 只读 TCP → /end_pose（手眼 robot 侧输入）────────────────────────
+# ee_link 由 arm 决定，定义在 tron_description/config/joint_names.yaml：
+#   left  → grasper_base_L_Link
+#   right → grasper_base_R_Link
+# 标定前建议: bash tool/compare_tcp_pose.sh --arm right --once
 tron_tcp_pose_publisher:
   ros__parameters:
-    source: ws                      # ws | sdk_pose | joint_states
-    arm: right                      # ArUco 在右臂 grasper_base_R_Link
+    # TCP 来源（三选一）：
+    #   ws           — WebSocket 读关节 + URDF FK → grasper_base_*（手眼标定推荐）
+    #   sdk_pose     — request_get_move_pose，相对 grasper 沿工具 -Z 偏 ~131 mm，勿直接用于手眼
+    #   joint_states — 订阅 /joint_states 再 FK（仿真或已有 joint 发布时用）
+    source: sdk_pose
+    # 标定板装在哪条臂：left | right（须与物理安装一致）
+    arm: right
     frame_id: base_Link
     topic: /end_pose
     rate_hz: 10.0
@@ -59,23 +84,31 @@ tron_tcp_pose_publisher:
     ws_timeout: 8.0
     joint_states_topic: /joint_states
 
-# ── 标定 JSON → 静态 TF ───────────────────────────────────────────────────
+# ── 标定 JSON → 静态 TF（apply_tf.sh 或 publish_calib_tf）────────────────
+# JSON 语义（与 handeye verify 一致）：p_base = T @ p_cam
 tron_handeye_static_tf:
   ros__parameters:
     parent_frame: base_Link
+    # 标定输出的相机子帧；默认 rgb_camera_link（光学语义，见 kinect 注释）
     camera_frame: rgb_camera_link
     calibration_json: ""
+    # false（推荐）：见 tron_handeye_bringup.publish_eagle_bridge 说明
+    # true：额外发 rgb_camera_link → camera_color_optical_frame，供旧 Eagle 栈；易与 JSON 帧语义冲突
     publish_eagle_bridge: false
     eagle_optical_frame: camera_color_optical_frame
 
-# ── 交互标定（对齐 handeye_calibration/config/calibrate.yaml）────────────
-# calibrate.sh 会覆盖 result_save_path 为 Embodied/calibration/handeye
+# ── 交互标定 handeye_calibration_node（tron_handeye_calibrate.sh）────────
 handeye_calibration:
   ros__parameters:
+    # eye_to_hand — 相机固定、ArUco 在机器人末端（本场景）
+    # eye_in_hand — 相机在末端、标定板固定（TRON2 Kinect 固定安装勿用）
     mode: eye_to_hand
+    # 最少采样组数，建议 ≥12；姿态需覆盖多方向、多距离
     min_num: 12
     robot_topic: /end_pose
     robot_use_pose_stamped: true
     marker_topic: /aruco_single/pose
+    # 脚本会把此路径固定到 Embodied/calibration/handeye/；此处为节点默认值
     result_save_path: ./calibration/handeye
+    # 仅用于标定过程中尝试 RTDE 读关节角写 CSV；TRON2 无 RTDE，失败不影响 JSON 保存
     robot_ip: "10.192.1.2"

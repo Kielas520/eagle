@@ -25,6 +25,7 @@ setup(
     entry_points={
         "console_scripts": [
             "tron_tcp_pose_publisher = tron_handeye_pkg.tron_tcp_pose_publisher:main",
+            "tron_handeye_calibration_node = tron_handeye_pkg.tron_handeye_calibration_node:main",
             "tron_handeye_static_tf = tron_handeye_pkg.handeye_static_tf_node:main",
             "kinect_pyk4a_publisher = tron_handeye_pkg.kinect_pyk4a_publisher:main",
             "tron_aruco_pose_node = tron_handeye_pkg.tron_aruco_pose_node:main",

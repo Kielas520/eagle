@@ -24,6 +24,7 @@ setup(
         "console_scripts": [
             "object_pose_marker_node = eagle_viz_pkg.object_pose_marker_node:main",
             "world_frame_node = eagle_viz_pkg.world_frame_node:main",
+            "camera_fov_marker_node = eagle_viz_pkg.camera_fov_marker_node:main",
         ],
     },
 )

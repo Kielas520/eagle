@@ -114,7 +114,10 @@ if ! dpkg -s libk4a1.4-dev >/dev/null 2>&1; then
 fi
 
 K4A="${HOME}/Azure_Kinect_ROS_Driver"
-echo "[info] Kinect 使用 pyk4a（libk4a），无需 Azure Kinect ROS 驱动"
+if [ ! -f "${K4A}/install/setup.bash" ]; then
+  echo "[提示] 未编译 azure_kinect_ros_driver，手眼 bringup 需要："
+  echo "  bash ~/eagle/ros_ws/scripts/install_kinect_ros_driver.sh"
+fi
 
 HANDEYE="${HOME}/handeye_calibration"
 [ -f "${HANDEYE}/install/setup.bash" ] || echo "[提示] 未编译 handeye_calibration: ${HANDEYE}"

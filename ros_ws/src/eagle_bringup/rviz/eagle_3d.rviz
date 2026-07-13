@@ -23,16 +23,18 @@ Visualization Manager:
         Z: 0
       Plane: XY
       Plane Cell Count: 20
-      Reference Frame: world
+      Reference Frame: base_Link
       Value: true
     - Class: rviz_default_plugins/TF
       Enabled: true
       Frame Timeout: 15
       Frames:
         All Enabled: false
+        base_Link:
+          Value: true
         camera_color_optical_frame:
           Value: true
-        world:
+        rgb_camera_link:
           Value: true
       Marker Scale: 0.2
       Name: TF
@@ -42,6 +44,16 @@ Visualization Manager:
       Tree:
         {}
       Update Interval: 0
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: CameraFov
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /eagle/camera_fov_markers
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
@@ -70,7 +82,7 @@ Visualization Manager:
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
-    Fixed Frame: world
+    Fixed Frame: base_Link
     Frame Rate: 30
   Name: root
   Tools:
@@ -96,7 +108,7 @@ Visualization Manager:
       Name: Current View
       Near Clip Distance: 0.01
       Pitch: 0.8
-      Target Frame: world
+      Target Frame: base_Link
       Value: Orbit (rviz)
       Yaw: 0.6
 Window Geometry:
