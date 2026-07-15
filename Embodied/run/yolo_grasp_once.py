@@ -2,17 +2,20 @@
 """YOLO 3D 一次抓取（新管线，不修改 detect_kinect_live_yolo_3d.py）。
 
 流程：
-  1) MoveJ 双臂 → 预设初始关节
-  2) 张开右手爪；左手此后关节/TCP 保持初始
-  3) Kinect + YOLO 测目标相机系 XYZ → 手眼 → base_Link
-  4) MoveP：右手 → 目标点 + 固定抓取姿态；左手保持初始 TCP
+  1) MoveJ → home 点
+  2) 张开右手爪；左手此后保持 home 时 TCP
+  3) Kinect + YOLO → 手眼 → base_Link
+  4) MoveP：先 Y 对齐（保当前 X），再沿 X 到抓取点；左手保持
   5) 闭合右手爪
-  6) MoveJ 双臂回初始；张开右手爪
+  6) MoveJ → home 点（带着包裹）
+  7) MoveJ → drop 丢包裹点；张开右手爪
+  8) MoveJ → via 中继点（抬高，避免擦工作面）
+  9) MoveJ → home
 
 ⚠️  默认 dry-run，绝不自动真机。真机须你本人加 --yes（本仓库代理不得代发）。
 
 示例：
-  bash tool/yolo_grasp.sh
+  bash tool/yolo_grasp.sh --preview
   bash tool/yolo_grasp.sh --mock-xyz-base 0.54,-0.31,-0.35
   bash tool/yolo_grasp.sh --yes   # 仅你自己手动加
 """
@@ -333,45 +336,101 @@ def run_vision_preview(
 
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="YOLO→手眼→MoveP 一次抓取（默认 dry-run）")
-    p.add_argument("--ip", default="10.192.1.2")
-    p.add_argument("--port", type=int, default=5000)
-    p.add_argument("--accid", default="DACH_TRON2A_130")
-    p.add_argument("--timeout", type=float, default=15.0)
-    p.add_argument("--home-json", type=Path, default=DEFAULT_HOME_JSON)
-    p.add_argument("--handeye-json", type=Path, default=None, help="手眼标定 JSON；默认取最新")
-    p.add_argument("--yolo", default=DEFAULT_YOLO)
-    p.add_argument("--class-name", default="mouse")
-    p.add_argument("--conf", type=float, default=0.15)
-    p.add_argument("--kinect-serial", default="000030413612")
-    p.add_argument("--settle-frames", type=int, default=12)
-    p.add_argument("--movej-time", type=float, default=5.0)
-    p.add_argument("--movep-time", type=float, default=5.0)
-    p.add_argument(
-        "--grasp-offset-base",
-        default="0,0,0",
-        help="叠加到 base 目标 XYZ（米），如抓偏可调 0,0,0.02",
+    from grasp_params import DEFAULT_PARAMS, flat_defaults, load_grasp_params
+
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument(
+        "--params",
+        type=Path,
+        default=DEFAULT_PARAMS,
+        help="参数 JSON（默认 tool/grasp_params.json）",
     )
-    p.add_argument(
-        "--mock-xyz-base",
-        default=None,
-        help="跳过视觉，直接用 base_Link XYZ，如 0.54,-0.31,-0.35",
+    pre_args, remaining = pre.parse_known_args()
+    try:
+        cfg = load_grasp_params(pre_args.params)
+        defaults = flat_defaults(cfg, "yolo")
+    except Exception as exc:
+        print(f"[warn] 读取参数文件失败 ({exc})，使用内置默认", file=sys.stderr)
+        defaults = {}
+
+    p = argparse.ArgumentParser(
+        description="YOLO→手眼→MoveP 一次抓取（默认 dry-run；参数见 --params）",
+        parents=[pre],
     )
-    p.add_argument("--skip-home", action="store_true", help="跳过初始 MoveJ（已在初始姿时用）")
-    p.add_argument("--skip-return", action="store_true", help="抓完不回初始")
-    p.add_argument("--open-pct", type=float, default=80.0, help="张开开口度 0-100")
-    p.add_argument("--close-pct", type=float, default=0.0, help="闭合开口度")
-    p.add_argument("--claw-speed", type=float, default=50.0)
-    p.add_argument("--claw-force", type=float, default=50.0)
-    p.add_argument("--hold-after-grasp", type=float, default=1.0)
+    p.set_defaults(**defaults)
+    p.add_argument("--ip", default=defaults.get("ip", "10.192.1.2"))
+    p.add_argument("--port", type=int, default=int(defaults.get("port", 5000)))
+    p.add_argument("--accid", default=defaults.get("accid", "DACH_TRON2A_130"))
+    p.add_argument("--timeout", type=float, default=float(defaults.get("timeout", 15.0)))
+    p.add_argument("--home-json", type=Path, default=defaults.get("home_json", DEFAULT_HOME_JSON))
+    p.add_argument("--handeye-json", type=Path, default=defaults.get("handeye_json"))
+    p.add_argument("--yolo", default=defaults.get("yolo", DEFAULT_YOLO))
+    p.add_argument("--class-name", default=defaults.get("class_name", "mouse"))
+    p.add_argument("--conf", type=float, default=float(defaults.get("conf", 0.15)))
+    p.add_argument("--kinect-serial", default=defaults.get("kinect_serial", "000030413612"))
+    p.add_argument("--settle-frames", type=int, default=int(defaults.get("settle_frames", 12)))
+    # 分段时间（来自参数文件；可用 --movej-time / --movep-time 一键覆盖）
+    p.add_argument("--time-movej-to-home", type=float, default=float(defaults.get("time_movej_to_home", 5.0)))
+    p.add_argument("--time-movep-y-align", type=float, default=float(defaults.get("time_movep_y_align", 5.0)))
+    p.add_argument("--time-movep-grasp", type=float, default=float(defaults.get("time_movep_grasp", 5.0)))
     p.add_argument(
-        "--preview",
+        "--time-movej-home-after-grasp",
+        type=float,
+        default=float(defaults.get("time_movej_home_after_grasp", 5.0)),
+    )
+    p.add_argument("--time-movej-to-drop", type=float, default=float(defaults.get("time_movej_to_drop", 5.0)))
+    p.add_argument("--time-movej-to-via", type=float, default=float(defaults.get("time_movej_to_via", 5.0)))
+    p.add_argument(
+        "--time-movej-home-after-drop",
+        type=float,
+        default=float(defaults.get("time_movej_home_after_drop", 5.0)),
+    )
+    p.add_argument("--movej-time", type=float, default=None, help="兼容：覆盖所有 MoveJ 段时间")
+    p.add_argument("--movep-time", type=float, default=None, help="兼容：覆盖所有 MoveP 段时间")
+    p.add_argument("--grasp-offset-base", default=defaults.get("grasp_offset_base", "0,0,0"))
+    p.add_argument("--mock-xyz-base", default=defaults.get("mock_xyz_base"))
+    p.add_argument(
+        "--y-first",
+        action=argparse.BooleanOptionalAction,
+        default=bool(defaults.get("y_first", True)),
+    )
+    p.add_argument("--approach-y-eps", type=float, default=float(defaults.get("approach_y_eps", 0.02)))
+    p.add_argument("--skip-home", action="store_true", default=bool(defaults.get("skip_home", False)))
+    p.add_argument(
+        "--skip-return-home",
         action="store_true",
-        help="仅开窗口看识别效果，不发运动/夹爪；按 q 退出",
+        default=bool(defaults.get("skip_return_home", False)),
     )
+    p.add_argument("--skip-drop", action="store_true", default=bool(defaults.get("skip_drop", False)))
+    p.add_argument("--skip-via", action="store_true", default=bool(defaults.get("skip_via", False)))
+    p.add_argument("--open-pct", type=float, default=float(defaults.get("open_pct", 80.0)))
+    p.add_argument("--close-pct", type=float, default=float(defaults.get("close_pct", 0.0)))
+    p.add_argument("--claw-speed", type=float, default=float(defaults.get("claw_speed", 50.0)))
+    p.add_argument("--claw-force", type=float, default=float(defaults.get("claw_force", 50.0)))
+    p.add_argument(
+        "--hold-after-grasp",
+        type=float,
+        default=float(defaults.get("hold_after_grasp", 1.0)),
+    )
+    p.add_argument("--preview", action="store_true", default=bool(defaults.get("preview", False)))
     p.add_argument("--yes", action="store_true", help="真机发送（默认不发）")
     p.add_argument("--dry-run", action="store_true", help="强制只打印")
-    return p.parse_args()
+    args = p.parse_args(remaining)
+
+    if args.movej_time is not None:
+        t = float(args.movej_time)
+        args.time_movej_to_home = t
+        args.time_movej_home_after_grasp = t
+        args.time_movej_to_drop = t
+        args.time_movej_to_via = t
+        args.time_movej_home_after_drop = t
+    if args.movep_time is not None:
+        t = float(args.movep_time)
+        args.time_movep_y_align = t
+        args.time_movep_grasp = t
+    args.params = pre_args.params
+    print(f"[params] {Path(args.params).resolve()}")
+    return args
 
 
 def main() -> int:
@@ -410,13 +469,38 @@ def main() -> int:
     else:
         print("[info] dry-run：可跑视觉，但不发送任何控制指令")
 
-    home = json.loads(args.home_json.expanduser().read_text(encoding="utf-8"))
-    joint_14 = [float(x) for x in home["joint_14"]]
-    if len(joint_14) != 14:
-        print("[error] home joint_14 必须 14 维", file=sys.stderr)
+    cfg = json.loads(args.home_json.expanduser().read_text(encoding="utf-8"))
+    # 兼容旧字段 joint_14
+    home_joint = cfg.get("home_joint_14") or cfg.get("joint_14")
+    drop_joint = cfg.get("drop_joint_14")
+    via_joint = cfg.get("via_joint_14")
+
+    def _need14(name: str, vals) -> list[float]:
+        if vals is None or len(vals) != 14:
+            raise ValueError(f"{name} 必须 14 维")
+        return [float(x) for x in vals]
+
+    try:
+        if home_joint is None:
+            raise ValueError("缺少 home_joint_14")
+        home_joint = _need14("home_joint_14", home_joint)
+        if drop_joint is not None:
+            drop_joint = _need14("drop_joint_14", drop_joint)
+        elif not args.skip_drop and not args.skip_return_home:
+            raise ValueError("JSON 缺少 drop_joint_14（丢包裹点）")
+        if via_joint is not None:
+            via_joint = _need14("via_joint_14", via_joint)
+        elif (
+            not args.skip_via
+            and not args.skip_drop
+            and not args.skip_return_home
+        ):
+            raise ValueError("JSON 缺少 via_joint_14（drop 后回 home 中继点）")
+    except ValueError as exc:
+        print(f"[error] {exc}", file=sys.stderr)
         return 1
-    grasp_q = _norm_quat_wxyz([float(x) for x in home["grasp_quat_wxyz"]])
-    left_fb = home.get("left_hold_fallback") or {}
+    grasp_q = _norm_quat_wxyz([float(x) for x in cfg["grasp_quat_wxyz"]])
+    left_fb = cfg.get("left_hold_fallback") or {}
 
     offset = [float(x) for x in args.grasp_offset_base.split(",")]
     if len(offset) != 3:
@@ -464,13 +548,15 @@ def main() -> int:
         ws = websocket.create_connection(url, timeout=args.timeout)
 
     try:
-        # 1) MoveJ home
+        # 1) MoveJ → home
         if not args.skip_home:
+            t_home = float(args.time_movej_to_home)
+            print(f"[plan] MoveJ → home  time={t_home}s")
             ok = _send(
                 ws,
                 args.accid,
                 TITLE_MOVEJ,
-                {"time": float(args.movej_time), "joint": joint_14},
+                {"time": t_home, "joint": home_joint},
                 TITLE_MOVEJ_RESP,
                 args.timeout,
                 do_send,
@@ -478,9 +564,9 @@ def main() -> int:
             if do_send and not ok:
                 return 2
             if do_send:
-                time.sleep(args.movej_time + 0.5)
+                time.sleep(t_home + 0.5)
 
-        # 左手 hold TCP
+        # 左手 hold TCP（home 姿态下读回）
         if do_send and ws is not None:
             tcp = fetch_tcp(ws, args.accid, args.timeout)
             left_p = tcp["left_position"]
@@ -496,12 +582,13 @@ def main() -> int:
             print("[warn] 左手 hold 位姿越界（MoveP 可能空成功）：")
             print("\n".join(errs_l))
 
-        # 2) open right claw
+        # 2) open right claw at home
         claw_open = {
             "right_opening": float(args.open_pct),
             "right_speed": float(args.claw_speed),
             "right_force": float(args.claw_force),
         }
+        print("[plan] claw open (before grasp)")
         ok = _send(
             ws,
             args.accid,
@@ -516,21 +603,47 @@ def main() -> int:
         if do_send:
             time.sleep(0.8)
 
-        # 3–4) MoveP grasp
-        pos14 = list(left_p) + list(left_q) + list(target_xyz) + list(grasp_q)
-        ok = _send(
-            ws,
-            args.accid,
-            TITLE_MOVEP,
-            {"time": float(args.movep_time), "pos": pos14},
-            TITLE_MOVEP_RESP,
-            args.timeout,
-            do_send,
+        # 右手当前 TCP（Y 对齐要保留当前 X）
+        if do_send and ws is not None:
+            tcp_r = fetch_tcp(ws, args.accid, args.timeout)
+            right_cur = list(tcp_r["right_position"])
+            print(f"[approach] RIGHT now xyz={right_cur}")
+        else:
+            # dry-run：假设从略偏中线的位置出发，便于预览 Y 中继
+            right_cur = [float(target_xyz[0]) - 0.05, 0.0, float(target_xyz[2])]
+            print(f"[approach] RIGHT dry-run assume xyz={right_cur}")
+
+        from grasp_approach import build_y_then_x_waypoints
+        from grasp_params import movep_duration
+
+        waypoints = build_y_then_x_waypoints(
+            right_cur,
+            target_xyz,
+            y_eps=float(args.approach_y_eps),
+            enabled=bool(args.y_first),
         )
-        if do_send and not ok:
-            return 2
-        if do_send:
-            time.sleep(args.movep_time + 0.5)
+        for label, xyz in waypoints:
+            errs_w = _check_xyz("RIGHT", xyz, WS_RIGHT)
+            if errs_w:
+                print(f"[error] MoveP {label} 超工作空间：", file=sys.stderr)
+                print("\n".join(errs_w), file=sys.stderr)
+                return 3
+            t_mp = movep_duration(args, label)
+            pos14 = list(left_p) + list(left_q) + list(xyz) + list(grasp_q)
+            print(f"[plan] MoveP → {label} xyz={xyz}  time={t_mp}s")
+            ok = _send(
+                ws,
+                args.accid,
+                TITLE_MOVEP,
+                {"time": t_mp, "pos": pos14},
+                TITLE_MOVEP_RESP,
+                args.timeout,
+                do_send,
+            )
+            if do_send and not ok:
+                return 2
+            if do_send:
+                time.sleep(t_mp + 0.5)
 
         # 5) close
         claw_close = {
@@ -538,6 +651,7 @@ def main() -> int:
             "right_speed": float(args.claw_speed),
             "right_force": float(args.claw_force),
         }
+        print("[plan] claw close")
         ok = _send(
             ws,
             args.accid,
@@ -552,13 +666,15 @@ def main() -> int:
         if do_send:
             time.sleep(max(0.5, args.hold_after_grasp))
 
-        # 6) return MoveJ + open
-        if not args.skip_return:
+        # 6) MoveJ → home（带着包裹）
+        if not args.skip_return_home:
+            t_hag = float(args.time_movej_home_after_grasp)
+            print(f"[plan] MoveJ → home (after grasp)  time={t_hag}s")
             ok = _send(
                 ws,
                 args.accid,
                 TITLE_MOVEJ,
-                {"time": float(args.movej_time), "joint": joint_14},
+                {"time": t_hag, "joint": home_joint},
                 TITLE_MOVEJ_RESP,
                 args.timeout,
                 do_send,
@@ -566,19 +682,74 @@ def main() -> int:
             if do_send and not ok:
                 return 2
             if do_send:
-                time.sleep(args.movej_time + 0.5)
+                time.sleep(t_hag + 0.5)
 
-            ok = _send(
-                ws,
-                args.accid,
-                TITLE_CLAW_SET,
-                claw_open,
-                TITLE_CLAW_SET_RESP,
-                args.timeout,
-                do_send,
-            )
-            if do_send and not ok:
-                return 2
+            # 7) MoveJ → drop，再张开爪丢包
+            if not args.skip_drop and drop_joint is not None:
+                t_drop = float(args.time_movej_to_drop)
+                print(f"[plan] MoveJ → drop  time={t_drop}s")
+                ok = _send(
+                    ws,
+                    args.accid,
+                    TITLE_MOVEJ,
+                    {"time": t_drop, "joint": drop_joint},
+                    TITLE_MOVEJ_RESP,
+                    args.timeout,
+                    do_send,
+                )
+                if do_send and not ok:
+                    return 2
+                if do_send:
+                    time.sleep(t_drop + 0.5)
+
+                print("[plan] claw open at drop")
+                ok = _send(
+                    ws,
+                    args.accid,
+                    TITLE_CLAW_SET,
+                    claw_open,
+                    TITLE_CLAW_SET_RESP,
+                    args.timeout,
+                    do_send,
+                )
+                if do_send and not ok:
+                    return 2
+                if do_send:
+                    time.sleep(0.5)
+
+                # 8) via 中继（抬高），再 9) 回 home
+                if not args.skip_via and via_joint is not None:
+                    t_via = float(args.time_movej_to_via)
+                    print(f"[plan] MoveJ → via (after drop)  time={t_via}s")
+                    ok = _send(
+                        ws,
+                        args.accid,
+                        TITLE_MOVEJ,
+                        {"time": t_via, "joint": via_joint},
+                        TITLE_MOVEJ_RESP,
+                        args.timeout,
+                        do_send,
+                    )
+                    if do_send and not ok:
+                        return 2
+                    if do_send:
+                        time.sleep(t_via + 0.5)
+
+                t_fin = float(args.time_movej_home_after_drop)
+                print(f"[plan] MoveJ → home (after drop/via)  time={t_fin}s")
+                ok = _send(
+                    ws,
+                    args.accid,
+                    TITLE_MOVEJ,
+                    {"time": t_fin, "joint": home_joint},
+                    TITLE_MOVEJ_RESP,
+                    args.timeout,
+                    do_send,
+                )
+                if do_send and not ok:
+                    return 2
+                if do_send:
+                    time.sleep(t_fin + 0.5)
 
         print("\n[done] 流程结束" + ("（dry-run）" if not do_send else ""))
         return 0
