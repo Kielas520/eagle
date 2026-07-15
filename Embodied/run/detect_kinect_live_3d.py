@@ -299,8 +299,10 @@ def main() -> int:
         return 1
 
     ros_pub = None
+    tf_to_base = None
     if args.ros:
         from ros_publisher import EagleRosPublisher, is_ros_available
+        from tf_frame_xyz import CamToBaseTransformer
 
         if not is_ros_available():
             print(
@@ -311,7 +313,9 @@ def main() -> int:
             )
             return 1
         ros_pub = EagleRosPublisher(TEXT, frame_id=args.ros_frame)
-        print(f"ROS2 发布已启用，Fixed Frame 请设为 {args.ros_frame}")
+        tf_to_base = CamToBaseTransformer(ros_pub._node, target_frame="base_Link")
+        print("ROS2 发布已启用，RViz Fixed Frame 请设为 base_Link（kinect_live_3d_viz.launch.py）")
+        print("控制台 [xyz] 会经手眼 TF 转到 base_Link（需 viz/static TF 在跑）")
 
     font = load_cjk_font(FONT_SIZE)
 
@@ -454,7 +458,11 @@ def main() -> int:
 
             now = time.time()
             if display_boxes and now - last_xyz_print >= XYZ_PRINT_INTERVAL:
-                print(f"[xyz cam] {format_xyz_log(display_boxes, display_xyz)}")
+                base_xyz = tf_to_base.transform_xyz(display_xyz) if tf_to_base else None
+                if base_xyz is not None:
+                    print(f"[xyz {tf_to_base.target_frame}] {format_xyz_log(display_boxes, base_xyz)}")
+                else:
+                    print(f"[xyz cam] {format_xyz_log(display_boxes, display_xyz)}")
                 last_xyz_print = now
 
             capture_count += 1
