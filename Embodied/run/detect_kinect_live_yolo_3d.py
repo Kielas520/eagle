@@ -159,7 +159,7 @@ DEPTH_PERCENTILE = 10.0
 XYZ_SMOOTH_ALPHA = 0.3
 # True = 打印每框深度采样细节（排查 cam XYZ: n/a）
 DEBUG_DEPTH = False
-# 控制台打印 [xyz cam] 的最小间隔（秒）
+# 控制台打印 XYZ 的最小间隔（秒）；--ros 时优先打印 base_Link（需手眼 TF）
 XYZ_PRINT_INTERVAL = 1.0
 
 # ── 显示 / 录制 / ROS ───────────────────────────────────────────────────────
@@ -310,14 +310,18 @@ def main() -> int:
     ros_label = target_classes[0] if len(target_classes) == 1 else "yolo_object"
 
     ros_pub = None
+    tf_to_base = None
     if args.ros:
         from ros_publisher import EagleRosPublisher, is_ros_available
+        from tf_frame_xyz import CamToBaseTransformer
 
         if not is_ros_available():
             print("Error: --ros 需要 ROS2 Humble 环境。", file=sys.stderr)
             return 1
         ros_pub = EagleRosPublisher(ros_label, frame_id=args.ros_frame)
+        tf_to_base = CamToBaseTransformer(ros_pub._node, target_frame="base_Link")
         print("ROS2 发布已启用，RViz Fixed Frame 请设为 base_Link（kinect_live_3d_viz.launch.py）")
+        print("控制台 [xyz] 会经手眼 TF 转到 base_Link（需 viz/static TF 在跑）")
 
     tracker_kwargs = {}
     if TRACKER.lower() == "deepsort":
@@ -476,7 +480,14 @@ def main() -> int:
 
             now = time.time()
             if display_boxes and now - last_xyz_print >= XYZ_PRINT_INTERVAL:
-                print(f"[xyz cam] {format_track_xyz_log(display_boxes, display_xyz, box_center)}")
+                base_xyz = tf_to_base.transform_xyz(display_xyz) if tf_to_base else None
+                if base_xyz is not None:
+                    print(
+                        f"[xyz {tf_to_base.target_frame}] "
+                        f"{format_track_xyz_log(display_boxes, base_xyz, box_center)}"
+                    )
+                else:
+                    print(f"[xyz cam] {format_track_xyz_log(display_boxes, display_xyz, box_center)}")
                 last_xyz_print = now
 
             capture_count += 1
