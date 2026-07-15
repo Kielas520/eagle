@@ -366,6 +366,8 @@ python run/detect_kinect_live.py
 python run/detect_kinect_live_3d.py
 
 # ROS 发布（需 source ROS）
+conda activate locateanything
+cd ~/eagle/Embodied
 source ~/eagle/ros_ws/setup_eagle_ros.sh
 python run/detect_kinect_live_3d.py --ros
 ```
