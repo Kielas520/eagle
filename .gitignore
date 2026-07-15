@@ -8,17 +8,37 @@ Eagle2_5/streamlit_demo/static/SimHei.ttf
 Embodied/assets/
 Embodied/LocateAnything.pdf
 
-# Python 编译产物
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.egg-info/
 *.egg
 *.so
+.pytest_cache/
 
-# ROS2 colcon 工作空间（本地编译，不提交）
+# ROS2 colcon 产物
+build/
+log/
+install/
 ros_ws/build/
 ros_ws/install/
 ros_ws/log/
 
+# 编辑器/IDE
 .vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+
+# opencode
+.opencode/
+
+# 编译临时文件
+*.user
+*_TEMP/
+*_TEMP
