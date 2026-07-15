@@ -1,0 +1,120 @@
+"""加载 tool/grasp_params.json，供 yolo/locate 抓取脚本共用。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+_EMB = Path(__file__).resolve().parents[1]
+DEFAULT_PARAMS = _EMB / "tool" / "grasp_params.json"
+
+
+def load_grasp_params(path: Path | None = None) -> dict[str, Any]:
+    p = Path(path) if path else DEFAULT_PARAMS
+    p = p.expanduser()
+    if not p.is_file():
+        raise FileNotFoundError(f"参数文件不存在: {p}")
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("grasp_params 须为 JSON object")
+    return data
+
+
+def resolve_home_json(cfg: dict[str, Any], pipeline: str) -> Path:
+    hj = cfg.get("home_json") or {}
+    if isinstance(hj, str):
+        raw = hj
+    else:
+        raw = hj.get(pipeline) or hj.get("yolo")
+    if not raw:
+        raise ValueError(f"home_json.{pipeline} 未配置")
+    path = Path(str(raw)).expanduser()
+    if not path.is_absolute():
+        path = _EMB / path
+    return path
+
+
+def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
+    """映射为 argparse 可用的默认值（不含 store_true 类，那些在 apply_flags 处理）。"""
+    robot = cfg.get("robot") or {}
+    times = cfg.get("times") or {}
+    claw = cfg.get("claw") or {}
+    approach = cfg.get("approach") or {}
+    vision = cfg.get("vision") or {}
+    flags = cfg.get("flags") or {}
+
+    offset = approach.get("grasp_offset_base_m") or [0, 0, 0]
+    if isinstance(offset, (list, tuple)) and len(offset) == 3:
+        offset_s = ",".join(str(float(x)) for x in offset)
+    else:
+        offset_s = "0,0,0"
+
+    out: dict[str, Any] = {
+        "ip": str(robot.get("ip", "10.192.1.2")),
+        "port": int(robot.get("port", 5000)),
+        "accid": str(robot.get("accid", "DACH_TRON2A_130")),
+        "timeout": float(robot.get("timeout", 15.0)),
+        "home_json": resolve_home_json(cfg, pipeline),
+        "kinect_serial": str(vision.get("kinect_serial", "000030413612")),
+        "settle_frames": int(vision.get("settle_frames", 12)),
+        "time_movej_to_home": float(times.get("movej_to_home", 5.0)),
+        "time_movep_y_align": float(times.get("movep_y_align", 5.0)),
+        "time_movep_grasp": float(times.get("movep_grasp", 5.0)),
+        "time_movej_home_after_grasp": float(times.get("movej_home_after_grasp", 5.0)),
+        "time_movej_to_drop": float(times.get("movej_to_drop", 5.0)),
+        "time_movej_to_via": float(times.get("movej_to_via", 5.0)),
+        "time_movej_home_after_drop": float(times.get("movej_home_after_drop", 5.0)),
+        "open_pct": float(claw.get("open_pct", 80.0)),
+        "close_pct": float(claw.get("close_pct", 0.0)),
+        "claw_speed": float(claw.get("speed", 50.0)),
+        "claw_force": float(claw.get("force", 50.0)),
+        "hold_after_grasp": float(claw.get("hold_after_grasp_sec", 1.0)),
+        "y_first": bool(approach.get("y_first", True)),
+        "approach_y_eps": float(approach.get("y_eps_m", 0.02)),
+        "grasp_offset_base": offset_s,
+        "skip_home": bool(flags.get("skip_home", False)),
+        "skip_return_home": bool(flags.get("skip_return_home", False)),
+        "skip_drop": bool(flags.get("skip_drop", False)),
+        "skip_via": bool(flags.get("skip_via", False)),
+        "preview": bool(flags.get("preview", False)),
+    }
+
+    he = cfg.get("handeye_json")
+    if he:
+        hp = Path(str(he)).expanduser()
+        out["handeye_json"] = hp if hp.is_absolute() else (_EMB / hp)
+    else:
+        out["handeye_json"] = None
+
+    mock = flags.get("mock_xyz_base")
+    if mock is None or mock == "":
+        out["mock_xyz_base"] = None
+    elif isinstance(mock, (list, tuple)) and len(mock) == 3:
+        out["mock_xyz_base"] = ",".join(str(float(x)) for x in mock)
+    else:
+        out["mock_xyz_base"] = str(mock)
+
+    if pipeline == "yolo":
+        y = vision.get("yolo") or {}
+        out["yolo"] = str(y.get("model", "/home/bbncf305/models/yolo/yolov8s.pt"))
+        out["class_name"] = str(y.get("class_name", "mouse"))
+        out["conf"] = float(y.get("conf", 0.15))
+    else:
+        loc = vision.get("locate") or {}
+        out["text"] = str(loc.get("text", "mouse"))
+        out["mode"] = str(loc.get("mode", "phrase"))
+        out["model"] = str(loc.get("model", "/home/bbncf305/models/LocateAnything-3B"))
+        out["vlm_backend"] = str(loc.get("vlm_backend", "local"))
+        out["vlm_server"] = str(loc.get("vlm_server", "http://127.0.0.1:8765"))
+        out["vlm_api_key"] = str(loc.get("vlm_api_key", ""))
+        out["vlm_timeout"] = float(loc.get("vlm_timeout", 120.0))
+        out["infer_scale"] = float(loc.get("infer_scale", 0.6))
+
+    return out
+
+
+def movep_duration(args: Any, label: str) -> float:
+    if "Y-align" in label or "keep X" in label:
+        return float(getattr(args, "time_movep_y_align", getattr(args, "movep_time", 5.0)))
+    return float(getattr(args, "time_movep_grasp", getattr(args, "movep_time", 5.0)))
