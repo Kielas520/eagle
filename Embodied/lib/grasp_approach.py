@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 
 def clamp_right_z(
     xyz: list[float],
@@ -64,6 +66,204 @@ def build_y_then_x_waypoints(
         return [final]
 
     return [("Y-align (keep X)", y_align), final]
+
+
+def _unit_xy(v: list[float] | tuple[float, float]) -> list[float]:
+    x, y = float(v[0]), float(v[1])
+    n = math.hypot(x, y)
+    if n < 1e-9:
+        return [1.0, 0.0]
+    return [x / n, y / n]
+
+
+def _decompose_xy(
+    pos: list[float], approach_dir: list[float], lateral_dir: list[float]
+) -> tuple[float, float]:
+    px, py = float(pos[0]), float(pos[1])
+    s = px * approach_dir[0] + py * approach_dir[1]
+    l = px * lateral_dir[0] + py * lateral_dir[1]
+    return s, l
+
+
+def _compose_xy(
+    s: float, l: float, approach_dir: list[float], lateral_dir: list[float]
+) -> list[float]:
+    return [
+        s * approach_dir[0] + l * lateral_dir[0],
+        s * approach_dir[1] + l * lateral_dir[1],
+    ]
+
+
+def quat_multiply_wxyz(q1: list[float], q2: list[float]) -> list[float]:
+    """Hamilton 积 q1 * q2，均为 wxyz。"""
+    w1, x1, y1, z1 = (float(q1[0]), float(q1[1]), float(q1[2]), float(q1[3]))
+    w2, x2, y2, z2 = (float(q2[0]), float(q2[1]), float(q2[2]), float(q2[3]))
+    return [
+        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+    ]
+
+
+def quat_rotate_z_wxyz(q: list[float], angle_rad: float) -> list[float]:
+    """绕 base +Z 旋转四元数（左乘）。"""
+    half = float(angle_rad) * 0.5
+    qz = [math.cos(half), 0.0, 0.0, math.sin(half)]
+    return quat_multiply_wxyz(qz, [float(x) for x in q])
+
+
+def grasp_quat_for_approach_dir(
+    base_quat_wxyz: list[float],
+    approach_xy: list[float] | tuple[float, float],
+) -> list[float]:
+    """默认 quat 对应沿 base +X 逼近；绕 Z 转到 approach_xy（水平）。"""
+    sa = _unit_xy(approach_xy)
+    ang = math.atan2(sa[1], sa[0])
+    return quat_rotate_z_wxyz(base_quat_wxyz, ang)
+
+
+def grasp_quat_for_short_side(
+    base_quat_wxyz: list[float],
+    short_axis_xy: list[float] | tuple[float, float],
+) -> list[float]:
+    """兼容旧名：历史上把 short 当逼近轴；现请优先用 grasp_quat_for_approach_dir。"""
+    return grasp_quat_for_approach_dir(base_quat_wxyz, short_axis_xy)
+
+
+def build_y_rotate_long_waypoints(
+    right_cur_xyz: list[float],
+    target_xyz: list[float],
+    *,
+    long_dir: list[float],
+    y_eps: float = 0.02,
+    long_standoff_m: float = 0.05,
+    enabled: bool = True,
+) -> list[tuple[str, list[float], bool]]:
+    """盒子 yaw 逼近（抓短边 = 沿长边方向推入）：
+
+    1) Y-move to face：保持当前 X，沿 Y 移到「x=当前X」与「过目标点的长边直线」的交点
+       （不是物体的 Y！）；home quat
+    2) rotate yaw：在交点原地转爪，朝向沿长边指向物体；yaw quat
+    3) pre-approach / grasp：沿该朝向（长边）推入目标，不是沿 base +X；yaw quat
+
+    返回 [(label, xyz, use_yaw_quat), ...]
+    """
+    tx, ty, tz = (float(target_xyz[0]), float(target_xyz[1]), float(target_xyz[2]))
+    cx, cy, cz = (
+        float(right_cur_xyz[0]),
+        float(right_cur_xyz[1]),
+        float(right_cur_xyz[2]),
+    )
+    final_xyz = [tx, ty, tz]
+    out: list[tuple[str, list[float], bool]] = []
+
+    if not enabled:
+        return [("grasp (long)", final_xyz, True)]
+
+    ld = _unit_xy(long_dir)
+    # 「x=cx」与「过 (tx,ty) 沿长边」的交点
+    # (tx,ty) + t*ld = (cx, y)  =>  t = (cx-tx)/ld_x
+    lx, ly = ld[0], ld[1]
+    if abs(lx) < 0.12:
+        # 长边几乎平行 base Y：与 x=cx 无稳定交点 → 退化为移到物体 Y
+        print(
+            f"[approach] long≈∥Y (lx={lx:.3f})，交点退化：Y→物体Y"
+        )
+        face = [cx, ty, tz]
+        # 逼近方向仍沿长边，取指向目标侧
+        to_tgt = [tx - cx, ty - cy]
+        if to_tgt[0] * lx + to_tgt[1] * ly < 0:
+            ld = [-lx, -ly]
+            lx, ly = ld[0], ld[1]
+    else:
+        t_hit = (cx - tx) / lx
+        y_hit = ty + t_hit * ly
+        face = [cx, y_hit, tz]
+        # 交点 → 目标 应沿长边；统一 ld 指向目标
+        to_tgt = [tx - face[0], ty - face[1]]
+        if to_tgt[0] * lx + to_tgt[1] * ly < 0:
+            ld = [-lx, -ly]
+            lx, ly = ld[0], ld[1]
+            # 翻转后交点不变（同一直线）
+            t_hit = (cx - tx) / lx
+            y_hit = ty + t_hit * ly
+            face = [cx, y_hit, tz]
+
+    standoff = max(0.0, float(long_standoff_m))
+    # 目标沿长边外侧的预瞄点；standoff=0 则不做 pre-approach
+    pre = [tx - lx * standoff, ty - ly * standoff, tz] if standoff > 1e-6 else list(final_xyz)
+
+    def _far(a: list[float], b: list[float], eps: float = 0.015) -> bool:
+        return math.hypot(a[0] - b[0], a[1] - b[1]) > eps or abs(a[2] - b[2]) > eps
+
+    # 1) 沿 Y 到交点（保持 X）
+    if _far([cx, cy, cz], face, eps=y_eps):
+        out.append(("Y-to-long-line (keep X)", list(face), False))
+        rotate_at = list(face)
+    else:
+        rotate_at = list(face)
+        # 已在交点附近，仍先到 face（含 Z）
+        if _far([cx, cy, cz], face, eps=0.01):
+            out.append(("Y-to-long-line (keep X)", list(face), False))
+
+    # 2) 原地转爪，朝向沿长边指向物体
+    out.append(("rotate yaw (face long)", list(rotate_at), True))
+
+    # 3) 沿长边：仅当 standoff>0 时插入 pre，再 grasp
+    s_face = (face[0] - tx) * lx + (face[1] - ty) * ly
+    if (
+        standoff > 1e-6
+        and s_face < -standoff * 0.5
+        and _far(rotate_at, pre)
+    ):
+        out.append(("pre-approach (along long)", pre, True))
+    if _far(out[-1][1], final_xyz):
+        out.append(("grasp (along long)", final_xyz, True))
+    elif not any(lb.startswith("grasp") for lb, _, _ in out):
+        out.append(("grasp (along long)", final_xyz, True))
+
+    print(
+        f"[approach] face(交点)=[{face[0]:.3f},{face[1]:.3f},{face[2]:.3f}] "
+        f"long_dir=[{lx:.3f},{ly:.3f}]  objectY={ty:.3f}≠faceY 除非长边∥X"
+    )
+
+    dedup: list[tuple[str, list[float], bool]] = []
+    for item in out:
+        if (
+            dedup
+            and dedup[-1][2] == item[2]
+            and abs(dedup[-1][1][0] - item[1][0]) < 1e-4
+            and abs(dedup[-1][1][1] - item[1][1]) < 1e-4
+            and abs(dedup[-1][1][2] - item[1][2]) < 1e-4
+        ):
+            dedup[-1] = item
+            continue
+        dedup.append(item)
+    return dedup
+
+
+def build_lateral_then_approach_waypoints(
+    right_cur_xyz: list[float],
+    target_xyz: list[float],
+    *,
+    approach_dir: list[float],
+    lateral_dir: list[float],
+    y_eps: float = 0.02,
+    x_standoff_m: float = 0.0,
+    enabled: bool = True,
+) -> list[tuple[str, list[float]]]:
+    """旧接口兼容：转调 Y→转爪→长边逼近，丢弃 use_yaw 标志。"""
+    # approach_dir 现约定为长边（沿长边抓短边）
+    wps = build_y_rotate_long_waypoints(
+        right_cur_xyz,
+        target_xyz,
+        long_dir=approach_dir,
+        y_eps=y_eps,
+        long_standoff_m=float(x_standoff_m),
+        enabled=enabled,
+    )
+    return [(lb, xyz) for lb, xyz, _ in wps]
 
 
 def stitch_right_movej(left_hold_14: list[float], right_pose_14: list[float]) -> list[float]:

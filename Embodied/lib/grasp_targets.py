@@ -16,6 +16,11 @@ class PlannedTarget:
     z_clamped: bool  # 兼容；现策略超限直接 skip
     cam_xyz: list[float] | None = None
     area: float = 0.0
+    # 仅 use_box_yaw 时填充
+    grasp_quat: list[float] | None = None
+    approach_dir: list[float] | None = None  # 短边单位向量 (base XY)
+    lateral_dir: list[float] | None = None  # 长边单位向量 (base XY)
+    yaw_deg: float | None = None
 
 
 def base_xy_distance(xyz: Sequence[float]) -> float:
@@ -50,6 +55,10 @@ def plan_and_rank_targets(
     sort_by: str = "base_xy",
     cam_xyz_list: Sequence[Sequence[float] | None] | None = None,
     areas: Sequence[float] | None = None,
+    grasp_quats: Sequence[list[float] | None] | None = None,
+    approach_dirs: Sequence[list[float] | None] | None = None,
+    lateral_dirs: Sequence[list[float] | None] | None = None,
+    yaw_degs: Sequence[float | None] | None = None,
 ) -> list[PlannedTarget]:
     """偏置后检查：X/Y/Z 任一超限 → 打印并跳过（右手不动作）。"""
     out: list[PlannedTarget] = []
@@ -85,6 +94,18 @@ def plan_and_rank_targets(
             c = cam_xyz_list[i]
             cam = [float(c[0]), float(c[1]), float(c[2])]
         area = float(areas[i]) if areas is not None and i < len(areas) else 0.0
+        gq = None
+        ad = None
+        ld = None
+        yd = None
+        if grasp_quats is not None and i < len(grasp_quats):
+            gq = grasp_quats[i]
+        if approach_dirs is not None and i < len(approach_dirs):
+            ad = approach_dirs[i]
+        if lateral_dirs is not None and i < len(lateral_dirs):
+            ld = lateral_dirs[i]
+        if yaw_degs is not None and i < len(yaw_degs):
+            yd = yaw_degs[i]
         out.append(
             PlannedTarget(
                 xyz=target,
@@ -93,6 +114,10 @@ def plan_and_rank_targets(
                 z_clamped=False,
                 cam_xyz=cam,
                 area=area,
+                grasp_quat=gq,
+                approach_dir=ad,
+                lateral_dir=ld,
+                yaw_deg=yd,
             )
         )
 

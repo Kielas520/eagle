@@ -41,7 +41,7 @@
     "_comment": "逐际二指爪；opening 0=闭合 100=张开；speed/force 范围约 0–100",
     "open_pct": 100.0,
     "_comment_open_pct": "开爪开口度（抓前、丢包时）",
-    "close_pct": 0.0,
+    "close_pct": 50.0,
     "_comment_close_pct": "抓取闭合开口度",
     "speed": 70.0,
     "force": 50.0,
@@ -56,7 +56,7 @@
     "y_eps_m": 0.02,
     "_comment_y_eps_m": "当前与目标 |ΔY|、|ΔZ| 都小于该值(米)则跳过 Y 中继，直接 X 抓取",
     "x_standoff_m": 0.0,
-    "_comment_x_standoff_m": "可选；>0 时 Y 对齐用更靠后的 X。默认 0=与 once 相同（Y 段保持当前 X）",
+    "_comment_x_standoff_m": "米。默认管线：>0 时 Y 对齐可更靠后的 X。use_box_yaw：>0=长边外侧预瞄再推入；0=转爪后直接推到目标（不做那段往前拱）",
     "grasp_offset_base_m": [0.0, 0.01, 0.0],
     "_comment_grasp_offset_base_m": "叠到目标 XYZ 的偏置 [dx,dy,dz] 米（base_Link）；一般只改下面的 grasp_z_offset_m 即可",
     "grasp_z_offset_m": -0.02,
@@ -64,7 +64,9 @@
     "right_z_min_m": -0.4130,
     "_comment_right_z_min_m": "右臂 TCP 在 base_Link 下的 Z 下限(米)；偏置后 Z 低于此值则跳过该目标、不做任何动作。null=不检查",
     "movep_reach_eps_m": 0.035,
-    "_comment_movep_reach_eps_m": "每段 MoveP 后读 TCP，与目标最大轴误差超过该值(米)则视为未到位：不闭爪、右臂回 home、跳过抓下一个"
+    "_comment_movep_reach_eps_m": "每段 MoveP 后读 TCP，与目标最大轴误差超过该值(米)则视为未到位：不闭爪、右臂回 home、跳过抓下一个",
+    "use_box_yaw": false,
+    "_comment_use_box_yaw": "true=Locate：Y移到(当前X∩长边直线)交点→转爪→沿长边朝向逼近抓短边；false=固定quat+原Y/X"
   },
 
   "flags": {
@@ -79,6 +81,8 @@
     "_comment_skip_via": "true=drop 开爪后不经第二次 via，直接回 home（可能擦桌，慎用）",
     "preview": false,
     "_comment_preview": "true=只开识别窗口、不动臂（等价 CLI --preview）",
+    "show_vision": true,
+    "_comment_show_vision": "true=真机/loop 抓取时也开识别叠加窗（类似 preview）；CLI --no-show-vision 可关",
     "mock_xyz_base": null,
     "_comment_mock_xyz_base": "跳过相机，直接用 base 目标，如 [0.54,-0.31,-0.35]；多目标用分号分隔；null=走真视觉"
   },
