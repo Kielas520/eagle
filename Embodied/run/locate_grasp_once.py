@@ -1,23 +1,14 @@
 #!/usr/bin/env python3
-"""LocateAnything 3D 一次抓取（YOLO 管线一比一复刻，不修改 yolo_grasp_once / detect_kinect_live_3d）。
+"""LocateAnything 3D 抓取（once / 连续 loop，与 yolo_grasp_once 同流程）。
 
-流程：
-  1) MoveJ → home 点
-  2) 张开右手爪；左手此后保持 home 时 TCP
-  3) Kinect + LocateAnything → 手眼 → base_Link
-  4) MoveP：先 Y 对齐（保当前 X），再沿 X 到抓取点；左手保持
-  5) 闭合右手爪
-  6) MoveJ → home 点（带着包裹）
-  7) MoveJ → drop 丢包裹点；张开右手爪
-  8) MoveJ → via 中继点（抬高，避免擦工作面）
-  9) MoveJ → home
+--loop：持续识别；多目标按 base 平面距离近→远抓；继承 Z 限位等保护。
 
-⚠️  默认 dry-run，绝不自动真机。真机须你本人加 --yes（本仓库代理不得代发）。
+⚠️  默认 dry-run。真机须你本人加 --yes。
 
 示例：
   bash tool/locate_grasp.sh --preview
-  bash tool/locate_grasp.sh --mock-xyz-base 0.54,-0.31,-0.35
-  bash tool/locate_grasp.sh --yes   # 仅你自己手动加
+  bash tool/locate_grasp.sh --loop --mock-xyz-base '0.50,-0.30,-0.35;0.60,-0.25,-0.35'
+  bash tool/locate_grasp.sh --loop --yes
 """
 from __future__ import annotations
 
@@ -198,6 +189,130 @@ def _make_locate_worker(
     return worker
 
 
+class LocateVisionSession:
+    """保持 LocateAnything + Kinect 打开，供 loop 反复扫。"""
+
+    def __init__(
+        self,
+        *,
+        text: str,
+        mode: str,
+        backend: str,
+        model_path: str,
+        server_url: str,
+        api_key: str,
+        vlm_timeout: float,
+        infer_scale: float,
+        serial: str,
+    ):
+        from kinect_depth_utils import get_color_intrinsics
+        from kinect_utils import open_kinect
+
+        self.text = text
+        self.mode = mode
+        self.infer_scale = infer_scale
+        self.worker = _make_locate_worker(
+            backend=backend,
+            model_path=model_path,
+            server_url=server_url,
+            api_key=api_key,
+            vlm_timeout=vlm_timeout,
+        )
+        print(f"[vision] Opening Kinect serial={serial} ...")
+        self.k4a = open_kinect(serial=serial, device_id=-1, fps=15, depth=True)
+        self.fx, self.fy, self.cx, self.cy = get_color_intrinsics(self.k4a)
+
+    def detect_all(self, settle_frames: int) -> list[dict]:
+        """返回 [{cam_xyz, area}, ...]；无目标返回 []。"""
+        import cv2
+        from PIL import Image
+
+        from detect_video import infer_boxes
+        from kinect_depth_utils import bbox_to_xyz_camera
+
+        last: list[dict] = []
+        boxes: list = []
+        n = max(8, settle_frames)
+        for i in range(n):
+            cap = self.k4a.get_capture(timeout=2000)
+            if cap is None or cap.color is None:
+                continue
+            frame_bgr = cv2.cvtColor(cap.color, cv2.COLOR_BGRA2BGR)
+            frame_rgb = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
+            if i == 0 or not boxes:
+                t0 = time.time()
+                _, boxes, _, _ = infer_boxes(
+                    self.worker, frame_rgb, self.text, self.mode, False, self.infer_scale
+                )
+                print(
+                    f"[vision] infer frame {i}: {len(boxes)} box(es), "
+                    f"{(time.time() - t0) * 1000:.0f} ms"
+                )
+            if not boxes:
+                print(f"[vision] frame {i}: no box")
+                continue
+            found: list[dict] = []
+            for box in boxes:
+                xyz = bbox_to_xyz_camera(
+                    box,
+                    cap.transformed_depth,
+                    self.fx,
+                    self.fy,
+                    self.cx,
+                    self.cy,
+                    depth_min=0.1,
+                    depth_max=5.0,
+                    roi_shrink=0.4,
+                    depth_percentile=10.0,
+                )
+                if xyz is None:
+                    continue
+                area = float((box["x2"] - box["x1"]) * (box["y2"] - box["y1"]))
+                found.append({"cam_xyz": xyz, "area": area})
+            if found:
+                last = found
+                print(f"[vision] frame {i}: {len(found)} target(s) with depth")
+                for j, it in enumerate(found):
+                    x, y, z = it["cam_xyz"]
+                    print(f"  [{j}] cam=({x:.3f},{y:.3f},{z:.3f}) area={it['area']:.0f}")
+        return last
+
+    def close(self) -> None:
+        self.k4a.stop()
+        if hasattr(self.worker, "close"):
+            self.worker.close()
+
+
+def detect_objects_cam_xyz(
+    *,
+    text: str,
+    mode: str,
+    backend: str,
+    model_path: str,
+    server_url: str,
+    api_key: str,
+    vlm_timeout: float,
+    infer_scale: float,
+    serial: str,
+    settle_frames: int,
+) -> list[dict]:
+    sess = LocateVisionSession(
+        text=text,
+        mode=mode,
+        backend=backend,
+        model_path=model_path,
+        server_url=server_url,
+        api_key=api_key,
+        vlm_timeout=vlm_timeout,
+        infer_scale=infer_scale,
+        serial=serial,
+    )
+    try:
+        return sess.detect_all(settle_frames)
+    finally:
+        sess.close()
+
+
 def detect_object_cam_xyz(
     *,
     text: str,
@@ -211,69 +326,23 @@ def detect_object_cam_xyz(
     serial: str,
     settle_frames: int,
 ) -> tuple[float, float, float]:
-    """取若干帧：LocateAnything 推一次（或每帧），带深度 XYZ；取最后一次有效结果。"""
-    import cv2
-    from PIL import Image
-
-    from detect_video import infer_boxes
-    from kinect_depth_utils import bbox_to_xyz_camera, get_color_intrinsics
-    from kinect_utils import open_kinect
-
-    worker = _make_locate_worker(
+    """兼容 once：多目标里取面积最大的一个。"""
+    items = detect_objects_cam_xyz(
+        text=text,
+        mode=mode,
         backend=backend,
         model_path=model_path,
         server_url=server_url,
         api_key=api_key,
         vlm_timeout=vlm_timeout,
+        infer_scale=infer_scale,
+        serial=serial,
+        settle_frames=settle_frames,
     )
-    print(f"[vision] Opening Kinect serial={serial} ...")
-    k4a = open_kinect(serial=serial, device_id=-1, fps=15, depth=True)
-    fx, fy, cx, cy = get_color_intrinsics(k4a)
-    best = None
-    boxes: list = []
-    try:
-        n = max(8, settle_frames)
-        # 第 0 帧必跑 VLM；后续帧复用框只刷新深度，接近「看稳再抓」
-        for i in range(n):
-            cap = k4a.get_capture(timeout=2000)
-            if cap is None or cap.color is None:
-                continue
-            frame_bgr = cv2.cvtColor(cap.color, cv2.COLOR_BGRA2BGR)
-            frame_rgb = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
-            if i == 0 or not boxes:
-                t0 = time.time()
-                _, boxes, _, _ = infer_boxes(
-                    worker, frame_rgb, text, mode, False, infer_scale
-                )
-                print(f"[vision] infer frame {i}: {len(boxes)} box(es), {(time.time()-t0)*1000:.0f} ms")
-            if not boxes:
-                print(f"[vision] frame {i}: no box")
-                continue
-            box = max(boxes, key=lambda b: (b["x2"] - b["x1"]) * (b["y2"] - b["y1"]))
-            xyz = bbox_to_xyz_camera(
-                box,
-                cap.transformed_depth,
-                fx,
-                fy,
-                cx,
-                cy,
-                depth_min=0.1,
-                depth_max=5.0,
-                roi_shrink=0.4,
-                depth_percentile=10.0,
-            )
-            if xyz is None:
-                print(f"[vision] frame {i}: depth n/a")
-                continue
-            best = xyz
-            print(f"[vision] frame {i}: cam XYZ=({xyz[0]:.3f},{xyz[1]:.3f},{xyz[2]:.3f})")
-        if best is None:
-            raise RuntimeError("未检测到有效目标 XYZ（检查 TEXT / 深度 / Kinect）")
-        return best
-    finally:
-        k4a.stop()
-        if hasattr(worker, "close"):
-            worker.close()
+    if not items:
+        raise RuntimeError("未检测到有效目标 XYZ（检查 TEXT / 深度 / Kinect）")
+    best = max(items, key=lambda d: d["area"])
+    return tuple(best["cam_xyz"])  # type: ignore[return-value]
 
 
 def run_vision_preview(
@@ -451,9 +520,14 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--time-movep-y-align", type=float, default=float(defaults.get("time_movep_y_align", 5.0)))
     p.add_argument("--time-movep-grasp", type=float, default=float(defaults.get("time_movep_grasp", 5.0)))
     p.add_argument(
-        "--time-movej-home-after-grasp",
+        "--time-movej-via-after-grasp",
         type=float,
-        default=float(defaults.get("time_movej_home_after_grasp", 5.0)),
+        default=float(
+            defaults.get(
+                "time_movej_via_after_grasp",
+                defaults.get("time_movej_home_after_grasp", 5.0),
+            )
+        ),
     )
     p.add_argument("--time-movej-to-drop", type=float, default=float(defaults.get("time_movej_to_drop", 5.0)))
     p.add_argument("--time-movej-to-via", type=float, default=float(defaults.get("time_movej_to_via", 5.0)))
@@ -465,6 +539,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--movej-time", type=float, default=None, help="兼容：覆盖所有 MoveJ 段时间")
     p.add_argument("--movep-time", type=float, default=None, help="兼容：覆盖所有 MoveP 段时间")
     p.add_argument("--grasp-offset-base", default=defaults.get("grasp_offset_base", "0,0,0"))
+    p.add_argument(
+        "--right-z-min",
+        type=float,
+        default=defaults.get("right_z_min"),
+        help="右臂 base Z 下限(米)，低于则钳位；默认来自 grasp_params.approach.right_z_min_m",
+    )
     p.add_argument("--mock-xyz-base", default=defaults.get("mock_xyz_base"))
     p.add_argument(
         "--y-first",
@@ -472,6 +552,18 @@ def parse_args() -> argparse.Namespace:
         default=bool(defaults.get("y_first", True)),
     )
     p.add_argument("--approach-y-eps", type=float, default=float(defaults.get("approach_y_eps", 0.02)))
+    p.add_argument(
+        "--x-standoff-m",
+        type=float,
+        default=float(defaults.get("x_standoff_m", 0.0)),
+        help="可选 X 后退；默认 0=Y 对齐保持当前 X（与 once 相同）",
+    )
+    p.add_argument(
+        "--movep-reach-eps",
+        type=float,
+        default=float(defaults.get("movep_reach_eps_m", 0.035)),
+        help="MoveP 到位判定误差(米)；未到位则不闭爪并跳过",
+    )
     p.add_argument("--skip-home", action="store_true", default=bool(defaults.get("skip_home", False)))
     p.add_argument(
         "--skip-return-home",
@@ -490,6 +582,34 @@ def parse_args() -> argparse.Namespace:
         default=float(defaults.get("hold_after_grasp", 1.0)),
     )
     p.add_argument("--preview", action="store_true", default=bool(defaults.get("preview", False)))
+    p.add_argument(
+        "--loop",
+        action=argparse.BooleanOptionalAction,
+        default=bool(defaults.get("loop", False)),
+        help="连续识别抓取（近→远）；见 grasp_params.loop",
+    )
+    p.add_argument(
+        "--sort-by",
+        choices=("base_xy", "base_x"),
+        default=str(defaults.get("sort_by", "base_xy")),
+    )
+    p.add_argument(
+        "--rescan-each-grasp",
+        action=argparse.BooleanOptionalAction,
+        default=bool(defaults.get("rescan_each_grasp", False)),
+    )
+    p.add_argument("--idle-sec", type=float, default=float(defaults.get("idle_sec", 2.0)))
+    p.add_argument(
+        "--exit-when-empty",
+        action=argparse.BooleanOptionalAction,
+        default=bool(defaults.get("exit_when_empty", False)),
+    )
+    p.add_argument(
+        "--max-grasps",
+        type=int,
+        default=defaults.get("max_grasps"),
+        help="最多抓几次后退出；默认不限制",
+    )
     p.add_argument("--yes", action="store_true", help="真机发送（默认不发）")
     p.add_argument("--dry-run", action="store_true", help="强制只打印")
     args = p.parse_args(remaining)
@@ -497,7 +617,7 @@ def parse_args() -> argparse.Namespace:
     if args.movej_time is not None:
         t = float(args.movej_time)
         args.time_movej_to_home = t
-        args.time_movej_home_after_grasp = t
+        args.time_movej_via_after_grasp = t
         args.time_movej_to_drop = t
         args.time_movej_to_via = t
         args.time_movej_home_after_drop = t
@@ -572,12 +692,8 @@ def main() -> int:
             raise ValueError("JSON 缺少 drop_joint_14（丢包裹点）")
         if via_joint is not None:
             via_joint = _need14("via_joint_14", via_joint)
-        elif (
-            not args.skip_via
-            and not args.skip_drop
-            and not args.skip_return_home
-        ):
-            raise ValueError("JSON 缺少 via_joint_14（drop 后回 home 中继点）")
+        elif not args.skip_return_home:
+            raise ValueError("JSON 缺少 via_joint_14（抓后/丢后中转点）")
     except ValueError as exc:
         print(f"[error] {exc}", file=sys.stderr)
         return 1
@@ -589,43 +705,110 @@ def main() -> int:
         print("[error] --grasp-offset-base 需要 3 个数", file=sys.stderr)
         return 1
 
-    # ── 视觉 / mock ─────────────────────────────────────────────────────
+    from grasp_execute import execute_one_grasp
+    from grasp_targets import plan_and_rank_targets
+
+    titles = {
+        "movej": TITLE_MOVEJ,
+        "movej_resp": TITLE_MOVEJ_RESP,
+        "movep": TITLE_MOVEP,
+        "movep_resp": TITLE_MOVEP_RESP,
+        "claw": TITLE_CLAW_SET,
+        "claw_resp": TITLE_CLAW_SET_RESP,
+    }
+
+    def parse_mock_bases(raw: str) -> list[list[float]]:
+        parts = [p.strip() for p in raw.replace("|", ";").split(";") if p.strip()]
+        out: list[list[float]] = []
+        for p in parts:
+            nums = [float(x) for x in p.split(",")]
+            if len(nums) != 3:
+                raise ValueError(f"mock 目标需要 3 个数: {p}")
+            out.append(nums)
+        return out
+
+    R = t = None
+    vision_sess: LocateVisionSession | None = None
+    mock_queue: list[list[float]] | None = None
+
     if args.mock_xyz_base:
-        base_xyz = np.array([float(x) for x in args.mock_xyz_base.split(",")], dtype=np.float64)
-        if base_xyz.shape != (3,):
-            print("[error] --mock-xyz-base 需要 3 个数", file=sys.stderr)
+        try:
+            mock_queue = parse_mock_bases(args.mock_xyz_base)
+        except ValueError as exc:
+            print(f"[error] {exc}", file=sys.stderr)
             return 1
-        print(f"[vision] mock base XYZ={base_xyz.tolist()}")
+        print(f"[vision] mock {len(mock_queue)} base target(s)")
     else:
         handeye_path = args.handeye_json or _latest_handeye(DEFAULT_HANDEYE_GLOB)
         print(f"[handeye] {handeye_path}")
         R, t = load_handeye(handeye_path)
-        cam_xyz = detect_object_cam_xyz(
-            text=args.text,
-            mode=args.mode,
-            backend=args.vlm_backend,
-            model_path=args.model,
-            server_url=args.vlm_server,
-            api_key=args.vlm_api_key,
-            vlm_timeout=args.vlm_timeout,
-            infer_scale=args.infer_scale,
-            serial=args.kinect_serial,
-            settle_frames=args.settle_frames,
-        )
-        base_xyz = cam_to_base(np.array(cam_xyz), R, t)
-        print(
-            f"[handeye] cam {tuple(round(x, 4) for x in cam_xyz)} → "
-            f"base {tuple(round(float(x), 4) for x in base_xyz)}"
-        )
+        if args.loop:
+            vision_sess = LocateVisionSession(
+                text=args.text,
+                mode=args.mode,
+                backend=args.vlm_backend,
+                model_path=args.model,
+                server_url=args.vlm_server,
+                api_key=args.vlm_api_key,
+                vlm_timeout=args.vlm_timeout,
+                infer_scale=args.infer_scale,
+                serial=args.kinect_serial,
+            )
 
-    target_xyz = (base_xyz + np.array(offset, dtype=np.float64)).tolist()
-    print(f"[plan] RIGHT grasp xyz={target_xyz} quat_wxyz={grasp_q}")
-
-    errs = _check_xyz("RIGHT", target_xyz, WS_RIGHT)
-    if errs:
-        print("[error] 右手目标超出 MoveP 工作空间：", file=sys.stderr)
-        print("\n".join(errs), file=sys.stderr)
-        return 3
+    def scan_planned():
+        if mock_queue is not None:
+            bases = list(mock_queue)
+            cams = [None] * len(bases)
+            areas = [1.0] * len(bases)
+            if not args.loop:
+                bases, cams, areas = bases[:1], cams[:1], areas[:1]
+        else:
+            if vision_sess is not None:
+                items = vision_sess.detect_all(args.settle_frames)
+            else:
+                items = detect_objects_cam_xyz(
+                    text=args.text,
+                    mode=args.mode,
+                    backend=args.vlm_backend,
+                    model_path=args.model,
+                    server_url=args.vlm_server,
+                    api_key=args.vlm_api_key,
+                    vlm_timeout=args.vlm_timeout,
+                    infer_scale=args.infer_scale,
+                    serial=args.kinect_serial,
+                    settle_frames=args.settle_frames,
+                )
+            if not items:
+                return []
+            if not args.loop:
+                items = [max(items, key=lambda d: d["area"])]
+            bases = []
+            cams = []
+            areas = []
+            assert R is not None and t is not None
+            for it in items:
+                cam = it["cam_xyz"]
+                base = cam_to_base(np.array(cam), R, t)
+                bases.append(base.tolist())
+                cams.append(cam)
+                areas.append(float(it["area"]))
+                print(
+                    f"[handeye] cam {tuple(round(float(x), 4) for x in cam)} → "
+                    f"base {tuple(round(float(x), 4) for x in base)}"
+                )
+        planned = plan_and_rank_targets(
+            bases,
+            offset=offset,
+            right_z_min=args.right_z_min,
+            check_xyz=_check_xyz,
+            ws_right=WS_RIGHT,
+            sort_by=str(args.sort_by),
+            cam_xyz_list=cams,
+            areas=areas,
+        )
+        for i, pt in enumerate(planned):
+            print(f"[rank] #{i} dist={pt.dist_xy:.3f} xyz={pt.xyz}")
+        return planned
 
     url = f"ws://{args.ip}:{args.port}"
     ws = None
@@ -635,7 +818,6 @@ def main() -> int:
         ws = websocket.create_connection(url, timeout=args.timeout)
 
     try:
-        # 1) MoveJ → home
         if not args.skip_home:
             t_home = float(args.time_movej_to_home)
             print(f"[plan] MoveJ → home  time={t_home}s")
@@ -653,7 +835,6 @@ def main() -> int:
             if do_send:
                 time.sleep(t_home + 0.5)
 
-        # 左手 hold TCP（home 姿态下读回）
         if do_send and ws is not None:
             tcp = fetch_tcp(ws, args.accid, args.timeout)
             left_p = tcp["left_position"]
@@ -669,177 +850,97 @@ def main() -> int:
             print("[warn] 左手 hold 位姿越界（MoveP 可能空成功）：")
             print("\n".join(errs_l))
 
-        # 2) open right claw at home
-        claw_open = {
-            "right_opening": float(args.open_pct),
-            "right_speed": float(args.claw_speed),
-            "right_force": float(args.claw_force),
-        }
-        print("[plan] claw open (before grasp)")
-        ok = _send(
-            ws,
-            args.accid,
-            TITLE_CLAW_SET,
-            claw_open,
-            TITLE_CLAW_SET_RESP,
-            args.timeout,
-            do_send,
-        )
-        if do_send and not ok:
-            return 2
-        if do_send:
-            time.sleep(0.8)
+        left_hold_joint = list(home_joint)
+        print("[hold] LEFT joints locked to home (后续 MoveJ 仅动右臂)")
 
-        # 右手当前 TCP（Y 对齐要保留当前 X）
-        if do_send and ws is not None:
-            tcp_r = fetch_tcp(ws, args.accid, args.timeout)
-            right_cur = list(tcp_r["right_position"])
-            print(f"[approach] RIGHT now xyz={right_cur}")
-        else:
-            right_cur = [float(target_xyz[0]) - 0.05, 0.0, float(target_xyz[2])]
-            print(f"[approach] RIGHT dry-run assume xyz={right_cur}")
-
-        from grasp_approach import build_y_then_x_waypoints
-        from grasp_params import movep_duration
-
-        waypoints = build_y_then_x_waypoints(
-            right_cur,
-            target_xyz,
-            y_eps=float(args.approach_y_eps),
-            enabled=bool(args.y_first),
-        )
-        for label, xyz in waypoints:
-            errs_w = _check_xyz("RIGHT", xyz, WS_RIGHT)
-            if errs_w:
-                print(f"[error] MoveP {label} 超工作空间：", file=sys.stderr)
-                print("\n".join(errs_w), file=sys.stderr)
-                return 3
-            t_mp = movep_duration(args, label)
-            pos14 = list(left_p) + list(left_q) + list(xyz) + list(grasp_q)
-            print(f"[plan] MoveP → {label} xyz={xyz}  time={t_mp}s")
-            ok = _send(
-                ws,
-                args.accid,
-                TITLE_MOVEP,
-                {"time": t_mp, "pos": pos14},
-                TITLE_MOVEP_RESP,
-                args.timeout,
-                do_send,
+        if args.loop:
+            print(
+                f"[loop] on  sort={args.sort_by}  rescan_each={args.rescan_each_grasp}  "
+                f"idle={args.idle_sec}s  max_grasps={args.max_grasps}"
             )
-            if do_send and not ok:
-                return 2
-            if do_send:
-                time.sleep(t_mp + 0.5)
 
-        # 5) close
-        claw_close = {
-            "right_opening": float(args.close_pct),
-            "right_speed": float(args.claw_speed),
-            "right_force": float(args.claw_force),
-        }
-        print("[plan] claw close")
-        ok = _send(
-            ws,
-            args.accid,
-            TITLE_CLAW_SET,
-            claw_close,
-            TITLE_CLAW_SET_RESP,
-            args.timeout,
-            do_send,
-        )
-        if do_send and not ok:
-            return 2
-        if do_send:
-            time.sleep(max(0.5, args.hold_after_grasp))
+        grasp_n = 0
+        while True:
+            try:
+                planned = scan_planned()
+            except RuntimeError as exc:
+                print(f"[vision] {exc}")
+                planned = []
 
-        # 6) MoveJ → home（带着包裹）
-        if not args.skip_return_home:
-            t_hag = float(args.time_movej_home_after_grasp)
-            print(f"[plan] MoveJ → home (after grasp)  time={t_hag}s")
-            ok = _send(
-                ws,
-                args.accid,
-                TITLE_MOVEJ,
-                {"time": t_hag, "joint": home_joint},
-                TITLE_MOVEJ_RESP,
-                args.timeout,
-                do_send,
-            )
-            if do_send and not ok:
-                return 2
-            if do_send:
-                time.sleep(t_hag + 0.5)
+            if not planned:
+                if not args.loop or args.exit_when_empty:
+                    print("[done] 无可用目标，结束" + ("（dry-run）" if not do_send else ""))
+                    return 0 if grasp_n else 3
+                print(f"[loop] 无目标，{args.idle_sec}s 后重试 …")
+                time.sleep(max(0.1, float(args.idle_sec)))
+                continue
 
-            # 7) MoveJ → drop，再张开爪丢包
-            if not args.skip_drop and drop_joint is not None:
-                t_drop = float(args.time_movej_to_drop)
-                print(f"[plan] MoveJ → drop  time={t_drop}s")
-                ok = _send(
-                    ws,
-                    args.accid,
-                    TITLE_MOVEJ,
-                    {"time": t_drop, "joint": drop_joint},
-                    TITLE_MOVEJ_RESP,
-                    args.timeout,
-                    do_send,
+            batch = planned[:1] if args.rescan_each_grasp else planned
+            if not args.loop:
+                batch = planned[:1]
+
+            any_ok = False
+            for pt in batch:
+                print(
+                    f"\n[grasp] #{grasp_n + 1} xyz={pt.xyz} dist={pt.dist_xy:.3f} "
+                    f"quat={grasp_q}"
                 )
-                if do_send and not ok:
-                    return 2
-                if do_send:
-                    time.sleep(t_drop + 0.5)
-
-                print("[plan] claw open at drop")
-                ok = _send(
-                    ws,
-                    args.accid,
-                    TITLE_CLAW_SET,
-                    claw_open,
-                    TITLE_CLAW_SET_RESP,
-                    args.timeout,
-                    do_send,
+                rc = execute_one_grasp(
+                    ws=ws,
+                    args=args,
+                    do_send=do_send,
+                    target_xyz=pt.xyz,
+                    grasp_q=grasp_q,
+                    left_p=left_p,
+                    left_q=left_q,
+                    left_hold_joint=left_hold_joint,
+                    home_joint=home_joint,
+                    via_joint=via_joint,
+                    drop_joint=drop_joint,
+                    send_fn=_send,
+                    fetch_tcp_fn=fetch_tcp if do_send else None,
+                    check_xyz_fn=_check_xyz,
+                    ws_right=WS_RIGHT,
+                    titles=titles,
                 )
-                if do_send and not ok:
-                    return 2
-                if do_send:
-                    time.sleep(0.5)
-
-                # 8) via 中继（抬高），再 9) 回 home
-                if not args.skip_via and via_joint is not None:
-                    t_via = float(args.time_movej_to_via)
-                    print(f"[plan] MoveJ → via (after drop)  time={t_via}s")
-                    ok = _send(
-                        ws,
-                        args.accid,
-                        TITLE_MOVEJ,
-                        {"time": t_via, "joint": via_joint},
-                        TITLE_MOVEJ_RESP,
-                        args.timeout,
-                        do_send,
+                if rc == 4:
+                    print("[skip] 已跳过本目标 → 尝试下一个；若无下一个则等待重新识别")
+                    continue
+                if rc != 0:
+                    return rc
+                any_ok = True
+                grasp_n += 1
+                if mock_queue is not None and args.loop and mock_queue:
+                    bi = min(
+                        range(len(mock_queue)),
+                        key=lambda j: sum(
+                            (mock_queue[j][k] - pt.base_raw[k]) ** 2 for k in range(3)
+                        ),
                     )
-                    if do_send and not ok:
-                        return 2
-                    if do_send:
-                        time.sleep(t_via + 0.5)
+                    mock_queue.pop(bi)
+                if args.max_grasps is not None and grasp_n >= int(args.max_grasps):
+                    print(f"\n[done] 已达 max_grasps={args.max_grasps}")
+                    return 0
+                if args.rescan_each_grasp:
+                    break
 
-                t_fin = float(args.time_movej_home_after_drop)
-                print(f"[plan] MoveJ → home (after drop/via)  time={t_fin}s")
-                ok = _send(
-                    ws,
-                    args.accid,
-                    TITLE_MOVEJ,
-                    {"time": t_fin, "joint": home_joint},
-                    TITLE_MOVEJ_RESP,
-                    args.timeout,
-                    do_send,
+            if not args.loop:
+                print("\n[done] 流程结束" + ("（dry-run）" if not do_send else ""))
+                return 0
+            if mock_queue is not None and not mock_queue:
+                print("\n[done] mock 目标已抓完")
+                return 0
+            if not any_ok:
+                print(
+                    f"[loop] 本轮目标均跳过/无效，{args.idle_sec}s 后重新识别 …"
                 )
-                if do_send and not ok:
-                    return 2
-                if do_send:
-                    time.sleep(t_fin + 0.5)
-
-        print("\n[done] 流程结束" + ("（dry-run）" if not do_send else ""))
+                time.sleep(max(0.1, float(args.idle_sec)))
+    except KeyboardInterrupt:
+        print("\n[done] Ctrl+C，退出循环")
         return 0
     finally:
+        if vision_sess is not None:
+            vision_sess.close()
         if ws is not None:
             ws.close()
 

@@ -1,6 +1,6 @@
 {
   "_comment": "YOLO / LocateAnything 抓取共用参数。改本文件即可；sh 会自动读取。真机务必自己加 --yes，默认不会动臂。",
-  "_comment_flow": "流程: MoveJ→home → 开爪 → 视觉 → MoveP(Y对齐) → MoveP(抓取) → 闭爪 → MoveJ→home → MoveJ→drop → 开爪 → MoveJ→via → MoveJ→home",
+  "_comment_flow": "流程: MoveJ→home(双臂) → 开爪 → 视觉 → MoveP抓 → 闭爪 → via(仅右) → drop开爪(仅右) → via(仅右) → home(仅右)。左手 home 后全程锁定。连续抓取见 loop + CLI --loop。",
 
   "robot": {
     "_comment": "上层 WebSocket 连接；timeout=收应答最长等待(秒)，与下面 times 运动时长无关",
@@ -27,36 +27,44 @@
     "_comment_movep_y_align": "抓取前：先对齐 base Y（保持当前右手 X）的 MoveP；未走 Y 中继则不发这步",
     "movep_grasp": 1.5,
     "_comment_movep_grasp": "最终沿 X 逼近到目标 XYZ 的 MoveP",
-    "movej_home_after_grasp": 1.5,
-    "_comment_movej_home_after_grasp": "抓到后带回 home（夹爪闭合）",
+    "movej_via_after_grasp": 1.5,
+    "_comment_movej_via_after_grasp": "抓到后先到 via 中转（不再回 home；仅右臂）",
     "movej_to_drop": 1.5,
-    "_comment_movej_to_drop": "去丢包裹点 drop",
+    "_comment_movej_to_drop": "via 之后去丢包裹点 drop（仅右臂）",
     "movej_to_via": 1.5,
-    "_comment_movej_to_via": "drop 开爪后去抬高中继 via（防擦桌）",
+    "_comment_movej_to_via": "drop 开爪后再经 via 中转（仅右臂）",
     "movej_home_after_drop": 1.5,
-    "_comment_movej_home_after_drop": "丢完经 via 后回 home"
+    "_comment_movej_home_after_drop": "第二次 via 之后回 home（仅右臂）"
   },
 
   "claw": {
     "_comment": "逐际二指爪；opening 0=闭合 100=张开；speed/force 范围约 0–100",
-    "open_pct": 80.0,
+    "open_pct": 100.0,
     "_comment_open_pct": "开爪开口度（抓前、丢包时）",
     "close_pct": 0.0,
     "_comment_close_pct": "抓取闭合开口度",
     "speed": 70.0,
     "force": 50.0,
-    "hold_after_grasp_sec": 1.0,
-    "_comment_hold_after_grasp_sec": "闭合后停顿再走回 home，单位秒"
+    "hold_after_grasp_sec": 0.3,
+    "_comment_hold_after_grasp_sec": "闭合后停顿再去 via，单位秒"
   },
 
   "approach": {
     "_comment": "笛卡尔逼近策略（base_Link）",
     "y_first": true,
-    "_comment_y_first": "true=先 Y 对齐再 X 逼近；false=直接一次 MoveP 到目标",
+    "_comment_y_first": "true=先 Y 对齐（保持当前 X）再沿 X 逼近；false=直接一次 MoveP 到目标",
     "y_eps_m": 0.02,
-    "_comment_y_eps_m": "当前与目标 |ΔY|、|ΔZ| 都小于该值(米)则跳过 Y 中继",
-    "grasp_offset_base_m": [0.0, 0.0, 0.0],
-    "_comment_grasp_offset_base_m": "叠到目标 XYZ 的偏置 [dx,dy,dz] 米；抓浅/抓深可调如 [0,0,0.02]"
+    "_comment_y_eps_m": "当前与目标 |ΔY|、|ΔZ| 都小于该值(米)则跳过 Y 中继，直接 X 抓取",
+    "x_standoff_m": 0.0,
+    "_comment_x_standoff_m": "可选；>0 时 Y 对齐用更靠后的 X。默认 0=与 once 相同（Y 段保持当前 X）",
+    "grasp_offset_base_m": [0.0, 0.01, 0.0],
+    "_comment_grasp_offset_base_m": "叠到目标 XYZ 的偏置 [dx,dy,dz] 米（base_Link）；一般只改下面的 grasp_z_offset_m 即可",
+    "grasp_z_offset_m": -0.02,
+    "_comment_grasp_z_offset_m": "抓取高度补偿(米)，加在 base Z 上。+Z 向上：往下抓更深用负数，如 -0.03≈再往下 3cm；抓太深改小绝对值或改正",
+    "right_z_min_m": -0.4130,
+    "_comment_right_z_min_m": "右臂 TCP 在 base_Link 下的 Z 下限(米)；偏置后 Z 低于此值则跳过该目标、不做任何动作。null=不检查",
+    "movep_reach_eps_m": 0.035,
+    "_comment_movep_reach_eps_m": "每段 MoveP 后读 TCP，与目标最大轴误差超过该值(米)则视为未到位：不闭爪、右臂回 home、跳过抓下一个"
   },
 
   "flags": {
@@ -64,15 +72,31 @@
     "skip_home": false,
     "_comment_skip_home": "true=开头不去 home（你已手动摆在 home 时用）",
     "skip_return_home": false,
-    "_comment_skip_return_home": "true=抓完后整段 return/drop/via 都跳过",
+    "_comment_skip_return_home": "true=抓完后跳过 via→drop→via→home 整段",
     "skip_drop": false,
-    "_comment_skip_drop": "true=回 home 后不去 drop（也不丢包）",
+    "_comment_skip_drop": "true=抓后经 via 后不去 drop（也不开爪丢包）",
     "skip_via": false,
-    "_comment_skip_via": "true=drop 开爪后不经 via 直接回 home（可能擦桌，慎用）",
+    "_comment_skip_via": "true=drop 开爪后不经第二次 via，直接回 home（可能擦桌，慎用）",
     "preview": false,
     "_comment_preview": "true=只开识别窗口、不动臂（等价 CLI --preview）",
     "mock_xyz_base": null,
-    "_comment_mock_xyz_base": "跳过相机，直接用 base 目标，如 [0.54,-0.31,-0.35]；null=走真视觉"
+    "_comment_mock_xyz_base": "跳过相机，直接用 base 目标，如 [0.54,-0.31,-0.35]；多目标用分号分隔；null=走真视觉"
+  },
+
+  "loop": {
+    "_comment": "连续识别抓取；CLI --loop 可打开。once 默认仍只抓一次（面积最大）",
+    "enabled": false,
+    "_comment_enabled": "true=一直运行：识别→按远近依次抓→再识别；Ctrl+C 退出",
+    "sort_by": "base_xy",
+    "_comment_sort_by": "base_xy=hypot(x,y) 近→远 | base_x=按 |x| 近→远",
+    "rescan_each_grasp": false,
+    "_comment_rescan_each_grasp": "true=每抓一个就重新识别再取最近；false=一轮识别后按距离顺序抓完再重扫",
+    "idle_sec": 2.0,
+    "_comment_idle_sec": "无目标时等待秒数再识别",
+    "exit_when_empty": false,
+    "_comment_exit_when_empty": "true=扫不到目标就退出；false=空闲等待后继续",
+    "max_grasps": null,
+    "_comment_max_grasps": "最多抓几个后退出；null=不限制"
   },
 
   "vision": {
@@ -91,7 +115,7 @@
     },
     "locate": {
       "_comment": "仅 bash tool/locate_grasp.sh 使用",
-      "text": "玉米",
+      "text": "盒子",
       "_comment_text": "自然语言查询，支持中文，如 鼠标 / red cup",
       "mode": "phrase",
       "_comment_mode": "phrase=多目标 | single=单目标 | category=类别列表(text 逗号分隔)",

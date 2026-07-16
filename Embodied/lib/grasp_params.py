@@ -45,10 +45,12 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
     flags = cfg.get("flags") or {}
 
     offset = approach.get("grasp_offset_base_m") or [0, 0, 0]
-    if isinstance(offset, (list, tuple)) and len(offset) == 3:
-        offset_s = ",".join(str(float(x)) for x in offset)
-    else:
-        offset_s = "0,0,0"
+    if not (isinstance(offset, (list, tuple)) and len(offset) == 3):
+        offset = [0.0, 0.0, 0.0]
+    offset = [float(offset[0]), float(offset[1]), float(offset[2])]
+    # 专用高度补偿：叠到 base Z（+Z 向上，往下抓用负值）
+    offset[2] += float(approach.get("grasp_z_offset_m", 0.0) or 0.0)
+    offset_s = ",".join(str(x) for x in offset)
 
     out: dict[str, Any] = {
         "ip": str(robot.get("ip", "10.192.1.2")),
@@ -61,7 +63,13 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "time_movej_to_home": float(times.get("movej_to_home", 5.0)),
         "time_movep_y_align": float(times.get("movep_y_align", 5.0)),
         "time_movep_grasp": float(times.get("movep_grasp", 5.0)),
-        "time_movej_home_after_grasp": float(times.get("movej_home_after_grasp", 5.0)),
+        # 抓后先去 via（兼容旧键 movej_home_after_grasp）
+        "time_movej_via_after_grasp": float(
+            times.get(
+                "movej_via_after_grasp",
+                times.get("movej_home_after_grasp", 5.0),
+            )
+        ),
         "time_movej_to_drop": float(times.get("movej_to_drop", 5.0)),
         "time_movej_to_via": float(times.get("movej_to_via", 5.0)),
         "time_movej_home_after_drop": float(times.get("movej_home_after_drop", 5.0)),
@@ -72,13 +80,29 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "hold_after_grasp": float(claw.get("hold_after_grasp_sec", 1.0)),
         "y_first": bool(approach.get("y_first", True)),
         "approach_y_eps": float(approach.get("y_eps_m", 0.02)),
+        "x_standoff_m": float(approach.get("x_standoff_m", 0.0)),
+        "movep_reach_eps_m": float(approach.get("movep_reach_eps_m", 0.035)),
         "grasp_offset_base": offset_s,
+        "right_z_min": (
+            None
+            if approach.get("right_z_min_m") is None
+            else float(approach.get("right_z_min_m"))
+        ),
         "skip_home": bool(flags.get("skip_home", False)),
         "skip_return_home": bool(flags.get("skip_return_home", False)),
         "skip_drop": bool(flags.get("skip_drop", False)),
         "skip_via": bool(flags.get("skip_via", False)),
         "preview": bool(flags.get("preview", False)),
     }
+
+    loop = cfg.get("loop") or {}
+    out["loop"] = bool(loop.get("enabled", False))
+    out["sort_by"] = str(loop.get("sort_by", "base_xy"))
+    out["rescan_each_grasp"] = bool(loop.get("rescan_each_grasp", False))
+    out["idle_sec"] = float(loop.get("idle_sec", 2.0))
+    out["exit_when_empty"] = bool(loop.get("exit_when_empty", False))
+    mg = loop.get("max_grasps")
+    out["max_grasps"] = None if mg is None or mg == "" else int(mg)
 
     he = cfg.get("handeye_json")
     if he:
