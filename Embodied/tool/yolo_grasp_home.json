@@ -1,6 +1,6 @@
 {
   "schema": "tron2_yolo_grasp_home_v3",
-  "note": "home=观察/抓取中继；drop=丢包裹；via=丢包后回 home 的抬高中继（防撞桌）。均为 MoveJ 14 维 rad。",
+  "note": "home=起始双臂点；via=抓后/丢后中转；drop=丢包裹。抓后路径 via→drop→via→home；MoveJ 除起始外仅右臂（左7关节锁 home）。",
   "accid": "DACH_TRON2A_130",
   "home_joint_14": [
     0.498415, 0.155900, 0.009300, -1.553800, 0.111300, -0.522200, 0.091700,

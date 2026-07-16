@@ -1,6 +1,6 @@
 {
   "schema": "tron2_locate_grasp_home_v1",
-  "note": "与 yolo_grasp_home 同点位：home / drop / via；grasp_quat 用于 MoveP。LocateAnything 管线共用。",
+  "note": "与 yolo_grasp_home 同点位。抓后 via→drop→via→home；除起始 home 外 MoveJ 仅右臂。",
   "accid": "DACH_TRON2A_130",
   "home_joint_14": [
     0.498415, 0.155900, 0.009300, -1.553800, 0.111300, -0.522200, 0.091700,
