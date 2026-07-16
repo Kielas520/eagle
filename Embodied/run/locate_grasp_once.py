@@ -221,9 +221,12 @@ class LocateVisionSession:
         print(f"[vision] Opening Kinect serial={serial} ...")
         self.k4a = open_kinect(serial=serial, device_id=-1, fps=15, depth=True)
         self.fx, self.fy, self.cx, self.cy = get_color_intrinsics(self.k4a)
+        self.last_depth = None
+        self.last_frame_rgb = None
+        self.last_boxes: list = []
 
     def detect_all(self, settle_frames: int) -> list[dict]:
-        """返回 [{cam_xyz, area}, ...]；无目标返回 []。"""
+        """返回 [{cam_xyz, area, box}, ...]；无目标返回 []。"""
         import cv2
         from PIL import Image
 
@@ -237,8 +240,10 @@ class LocateVisionSession:
             cap = self.k4a.get_capture(timeout=2000)
             if cap is None or cap.color is None:
                 continue
+            self.last_depth = cap.transformed_depth
             frame_bgr = cv2.cvtColor(cap.color, cv2.COLOR_BGRA2BGR)
             frame_rgb = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
+            self.last_frame_rgb = frame_rgb.copy()
             if i == 0 or not boxes:
                 t0 = time.time()
                 _, boxes, _, _ = infer_boxes(
@@ -248,6 +253,7 @@ class LocateVisionSession:
                     f"[vision] infer frame {i}: {len(boxes)} box(es), "
                     f"{(time.time() - t0) * 1000:.0f} ms"
                 )
+            self.last_boxes = list(boxes) if boxes else []
             if not boxes:
                 print(f"[vision] frame {i}: no box")
                 continue
@@ -268,7 +274,7 @@ class LocateVisionSession:
                 if xyz is None:
                     continue
                 area = float((box["x2"] - box["x1"]) * (box["y2"] - box["y1"]))
-                found.append({"cam_xyz": xyz, "area": area})
+                found.append({"cam_xyz": xyz, "area": area, "box": dict(box)})
             if found:
                 last = found
                 print(f"[vision] frame {i}: {len(found)} target(s) with depth")
@@ -281,6 +287,144 @@ class LocateVisionSession:
         self.k4a.stop()
         if hasattr(self.worker, "close"):
             self.worker.close()
+
+
+class GraspLiveOverlay:
+    """真机/loop 时显示与 --preview 同风格的识别叠加窗。"""
+
+    def __init__(self, title: str = "Locate grasp live", display_width: int = 960):
+        from detect_kinect_live import TkLiveViewer, load_cjk_font, tkinter_available
+
+        if not tkinter_available():
+            raise RuntimeError("无 DISPLAY，无法开视觉窗口（可用 --no-show-vision）")
+        self._font = load_cjk_font(16)
+        self._viewer = TkLiveViewer(title, lambda: None, display_width)
+        print(
+            "[vision-ui] 已开窗口（绿框/黄OBB/青长边/品红短边）；"
+            "关窗或按 q 会请求退出循环"
+        )
+
+    def should_quit(self) -> bool:
+        return self._viewer.should_quit()
+
+    def pump(self) -> None:
+        self._viewer.pump_events()
+
+    def show_scan(
+        self,
+        *,
+        frame_rgb,
+        items: list[dict],
+        depth_mm,
+        fx: float,
+        fy: float,
+        cx: float,
+        cy: float,
+        R,
+        t,
+        offset: list[float],
+        use_box_yaw: bool,
+        status: str = "",
+        query: str = "",
+    ) -> None:
+        from PIL import ImageDraw
+
+        from box_yaw_estimate import draw_box_yaw_overlay, estimate_box_long_edge_yaw
+        from detect_kinect_live import box_center
+        from kinect_depth_utils import bbox_to_xyz_camera
+
+        img = frame_rgb.copy()
+        draw = ImageDraw.Draw(img)
+        draw.text(
+            (10, 8),
+            "LIVE grasp | yellow=OBB  cyan=LONG  magenta=SHORT | q=quit",
+            fill=(255, 220, 0),
+            font=self._font,
+        )
+        draw.text(
+            (10, 28),
+            f"query={query!r}  {status}",
+            fill=(200, 200, 200),
+            font=self._font,
+        )
+
+        # 优先画有深度的 items；否则只画框
+        boxes = [it["box"] for it in items if it.get("box")]
+        if not boxes and hasattr(self, "_fallback_boxes"):
+            boxes = self._fallback_boxes
+
+        for it in items:
+            box = it.get("box")
+            if not box:
+                continue
+            x1, y1 = int(box["x1"]), int(box["y1"])
+            x2, y2 = int(box["x2"]), int(box["y2"])
+            draw.rectangle((x1, y1, x2, y2), outline=(0, 255, 0), width=3)
+            xyz = it.get("cam_xyz")
+            if xyz is None and depth_mm is not None:
+                xyz = bbox_to_xyz_camera(
+                    box,
+                    depth_mm,
+                    fx,
+                    fy,
+                    cx,
+                    cy,
+                    depth_min=0.1,
+                    depth_max=5.0,
+                    roi_shrink=0.4,
+                    depth_percentile=10.0,
+                )
+            h = img.height
+            cy_px = min(h - 4, y2 + 4)
+            if xyz is None:
+                draw.text((x1, cy_px), "cam XYZ: n/a", fill=(255, 140, 0), font=self._font)
+            else:
+                line = f"cam ({xyz[0]:.3f},{xyz[1]:.3f},{xyz[2]:.3f})"
+                if R is not None and t is not None:
+                    base = cam_to_base(np.array(xyz), R, t) + np.array(
+                        offset, dtype=np.float64
+                    )
+                    line += f"  base ({base[0]:.3f},{base[1]:.3f},{base[2]:.3f})"
+                if it.get("yaw_deg") is not None:
+                    line += f"  yaw={it['yaw_deg']:.1f}°"
+                draw.text((x1, cy_px), line, fill=(0, 255, 255), font=self._font)
+                cpx, cpy = box_center(box)
+                r = 5
+                draw.ellipse((cpx - r, cpy - r, cpx + r, cpy + r), fill=(255, 255, 0))
+
+            if use_box_yaw and depth_mm is not None:
+                yaw_est = estimate_box_long_edge_yaw(
+                    box,
+                    depth_mm,
+                    fx,
+                    fy,
+                    cx,
+                    cy,
+                    R_cam_to_base=R,
+                    t_cam_to_base=t,
+                )
+                if yaw_est is not None:
+                    draw_box_yaw_overlay(
+                        draw,
+                        yaw_est,
+                        box,
+                        fx=fx,
+                        fy=fy,
+                        cx=cx,
+                        cy=cy,
+                        R=R,
+                        t=t,
+                        font=self._font,
+                    )
+
+        self._viewer.show(img)
+        self._viewer.pump_events()
+
+    def close(self) -> None:
+        try:
+            self._viewer.close()
+        except Exception:
+            pass
 
 
 def detect_objects_cam_xyz(
@@ -345,6 +489,64 @@ def detect_object_cam_xyz(
     return tuple(best["cam_xyz"])  # type: ignore[return-value]
 
 
+def _items_with_box_yaw(
+    items: list[dict],
+    *,
+    depth_mm: object,
+    fx: float,
+    fy: float,
+    cx: float,
+    cy: float,
+    R: np.ndarray,
+    t: np.ndarray,
+    grasp_q_base: list[float],
+    min_aspect: float = 1.15,
+) -> list[dict]:
+    """估计 yaw；失败或长宽比不合理的目标剔除。"""
+    from grasp_approach import grasp_quat_for_approach_dir
+    from box_yaw_estimate import estimate_box_long_edge_yaw
+
+    out: list[dict] = []
+    for i, it in enumerate(items):
+        box = it.get("box")
+        if not box:
+            print(f"[skip] 目标{i} 无检测框，无法估 yaw")
+            continue
+        est = estimate_box_long_edge_yaw(
+            box,
+            depth_mm,
+            fx,
+            fy,
+            cx,
+            cy,
+            R_cam_to_base=R,
+            t_cam_to_base=t,
+        )
+        if est is None:
+            print(f"[skip] 目标{i} yaw 估计失败（深度/顶面点不足）")
+            continue
+        if est.width_m > 1e-6 and est.length_m / est.width_m < min_aspect:
+            print(
+                f"[skip] 目标{i} L/W={est.length_m:.3f}/{est.width_m:.3f} "
+                f"不像扁盒子，跳过 yaw 抓取"
+            )
+            continue
+        gq = grasp_quat_for_approach_dir(grasp_q_base, est.long_axis_xy.tolist())
+        yaw_deg = float(np.degrees(est.yaw_rad))
+        print(
+            f"[yaw] long={yaw_deg:.1f}°  L={est.length_m:.3f} W={est.width_m:.3f}  "
+            f"n={est.n_points}  {est.method}  approach=long(抓短边)"
+        )
+        merged = dict(it)
+        merged["grasp_quat"] = gq
+        # 沿长边逼近 → 抓短边
+        merged["approach_dir"] = est.long_axis_xy.tolist()
+        merged["lateral_dir"] = est.short_axis_xy.tolist()
+        merged["yaw_deg"] = yaw_deg
+        out.append(merged)
+    return out
+
+
 def run_vision_preview(
     *,
     text: str,
@@ -367,6 +569,7 @@ def run_vision_preview(
     from detect_by_text import sanitize_boxes
     from detect_kinect_live import TkLiveViewer, box_center, load_cjk_font, tkinter_available
     from detect_video import infer_boxes
+    from box_yaw_estimate import draw_box_yaw_overlay, estimate_box_long_edge_yaw
     from kinect_depth_utils import bbox_to_xyz_camera, get_color_intrinsics
     from kinect_utils import open_kinect
 
@@ -398,7 +601,10 @@ def run_vision_preview(
         print("[preview] force infer")
 
     viewer = TkLiveViewer("LocateAnything grasp preview (q=quit i=infer)", _force, display_width)
-    print("[preview] 窗口显示识别框 + cam/base XYZ；i=重新识别，q=退出。手臂不会动。")
+    print(
+        "[preview] 绿框=检测；黄框=顶面旋转外接；青线=长边；品红=短边；"
+        "算法=去桌面+顶面掩膜+minAreaRect；i=重识别，q=退出。不控臂。"
+    )
 
     try:
         while not viewer.should_quit():
@@ -410,8 +616,10 @@ def run_vision_preview(
             frame_rgb = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
             h, w = frame_bgr.shape[:2]
 
+            just_infer = False
             if force["flag"]:
                 force["flag"] = False
+                just_infer = True
                 t0 = time.time()
                 _, boxes, _, _ = infer_boxes(
                     worker, frame_rgb, text, mode, False, infer_scale
@@ -422,7 +630,7 @@ def run_vision_preview(
             draw = ImageDraw.Draw(frame_rgb)
             draw.text(
                 (10, 8),
-                "PREVIEW LocateAnything — no robot | q: quit  i: infer",
+                "PREVIEW | yellow=OBB  cyan=LONG  magenta=SHORT | q/i",
                 fill=(255, 220, 0),
                 font=font,
             )
@@ -457,6 +665,43 @@ def run_vision_preview(
                     cpx, cpy = box_center(box)
                     r = 5
                     draw.ellipse((cpx - r, cpy - r, cpx + r, cpy + r), fill=(255, 255, 0))
+
+                yaw_est = estimate_box_long_edge_yaw(
+                    box,
+                    cap.transformed_depth,
+                    fx,
+                    fy,
+                    cx,
+                    cy,
+                    R_cam_to_base=R,
+                    t_cam_to_base=t,
+                )
+                if yaw_est is not None:
+                    draw_box_yaw_overlay(
+                        draw,
+                        yaw_est,
+                        box,
+                        fx=fx,
+                        fy=fy,
+                        cx=cx,
+                        cy=cy,
+                        R=R,
+                        t=t,
+                        font=font,
+                    )
+                    if just_infer:
+                        print(
+                            f"[yaw] long={np.degrees(yaw_est.yaw_rad):.1f}°  "
+                            f"L={yaw_est.length_m:.3f} W={yaw_est.width_m:.3f}  "
+                            f"n={yaw_est.n_points}  {yaw_est.method}"
+                        )
+                else:
+                    draw.text(
+                        (x1, max(4, y1 - 18)),
+                        "yaw: n/a (depth)",
+                        fill=(255, 140, 0),
+                        font=font,
+                    )
 
             viewer.show(frame_rgb)
             viewer.pump_events()
@@ -564,6 +809,12 @@ def parse_args() -> argparse.Namespace:
         default=float(defaults.get("movep_reach_eps_m", 0.035)),
         help="MoveP 到位判定误差(米)；未到位则不闭爪并跳过",
     )
+    p.add_argument(
+        "--use-box-yaw",
+        action=argparse.BooleanOptionalAction,
+        default=bool(defaults.get("use_box_yaw", False)),
+        help="估计盒子长边 yaw：转 quat + 沿短边逼近；默认关闭=固定 quat + 原 Y/X",
+    )
     p.add_argument("--skip-home", action="store_true", default=bool(defaults.get("skip_home", False)))
     p.add_argument(
         "--skip-return-home",
@@ -582,6 +833,12 @@ def parse_args() -> argparse.Namespace:
         default=float(defaults.get("hold_after_grasp", 1.0)),
     )
     p.add_argument("--preview", action="store_true", default=bool(defaults.get("preview", False)))
+    p.add_argument(
+        "--show-vision",
+        action=argparse.BooleanOptionalAction,
+        default=bool(defaults.get("show_vision", True)),
+        help="真机/loop 时显示识别叠加窗（默认开；--no-show-vision 关闭）",
+    )
     p.add_argument(
         "--loop",
         action=argparse.BooleanOptionalAction,
@@ -729,6 +986,7 @@ def main() -> int:
 
     R = t = None
     vision_sess: LocateVisionSession | None = None
+    live_ui: GraspLiveOverlay | None = None
     mock_queue: list[list[float]] | None = None
 
     if args.mock_xyz_base:
@@ -738,11 +996,14 @@ def main() -> int:
             print(f"[error] {exc}", file=sys.stderr)
             return 1
         print(f"[vision] mock {len(mock_queue)} base target(s)")
+        if args.show_vision:
+            print("[warn] mock 模式无相机画面，--show-vision 无效")
     else:
         handeye_path = args.handeye_json or _latest_handeye(DEFAULT_HANDEYE_GLOB)
         print(f"[handeye] {handeye_path}")
         R, t = load_handeye(handeye_path)
-        if args.loop:
+        # 常驻视觉会话：loop / yaw / 显示窗口 任一需要
+        if args.loop or args.use_box_yaw or args.show_vision:
             vision_sess = LocateVisionSession(
                 text=args.text,
                 mode=args.mode,
@@ -754,14 +1015,59 @@ def main() -> int:
                 infer_scale=args.infer_scale,
                 serial=args.kinect_serial,
             )
+        if args.show_vision:
+            try:
+                live_ui = GraspLiveOverlay(
+                    title="Locate grasp LIVE (q=quit loop)",
+                    display_width=960,
+                )
+            except RuntimeError as exc:
+                print(f"[warn] {exc}；继续无窗口运行")
+                live_ui = None
+
+    def _refresh_vision_ui(items: list[dict], status: str = "") -> bool:
+        """刷新叠加窗；若用户按 q/关窗返回 False。"""
+        if live_ui is None or vision_sess is None:
+            return True
+        if vision_sess.last_frame_rgb is None:
+            live_ui.pump()
+            return not live_ui.should_quit()
+        live_ui.show_scan(
+            frame_rgb=vision_sess.last_frame_rgb,
+            items=items,
+            depth_mm=vision_sess.last_depth,
+            fx=vision_sess.fx,
+            fy=vision_sess.fy,
+            cx=vision_sess.cx,
+            cy=vision_sess.cy,
+            R=R,
+            t=t,
+            offset=offset,
+            use_box_yaw=bool(args.use_box_yaw),
+            status=status,
+            query=str(args.text),
+        )
+        return not live_ui.should_quit()
 
     def scan_planned():
         if mock_queue is not None:
             bases = list(mock_queue)
             cams = [None] * len(bases)
             areas = [1.0] * len(bases)
+            grasp_quats = [None] * len(bases)
+            approach_dirs = [None] * len(bases)
+            lateral_dirs = [None] * len(bases)
+            yaw_degs = [None] * len(bases)
+            if args.use_box_yaw:
+                print("[warn] mock 模式无法估 yaw，请关 --use-box-yaw 或走真视觉")
             if not args.loop:
-                bases, cams, areas = bases[:1], cams[:1], areas[:1]
+                bases = bases[:1]
+                cams, areas = cams[:1], areas[:1]
+                grasp_quats = grasp_quats[:1]
+                approach_dirs = approach_dirs[:1]
+                lateral_dirs = lateral_dirs[:1]
+                yaw_degs = yaw_degs[:1]
+            items_ui: list[dict] = []
         else:
             if vision_sess is not None:
                 items = vision_sess.detect_all(args.settle_frames)
@@ -779,12 +1085,37 @@ def main() -> int:
                     settle_frames=args.settle_frames,
                 )
             if not items:
+                _refresh_vision_ui([], status="no target")
                 return []
+            if args.use_box_yaw:
+                if vision_sess is None or vision_sess.last_depth is None:
+                    print("[error] use_box_yaw 需要 Kinect 深度帧", file=sys.stderr)
+                    return []
+                items = _items_with_box_yaw(
+                    items,
+                    depth_mm=vision_sess.last_depth,
+                    fx=vision_sess.fx,
+                    fy=vision_sess.fy,
+                    cx=vision_sess.cx,
+                    cy=vision_sess.cy,
+                    R=R,
+                    t=t,
+                    grasp_q_base=grasp_q,
+                )
+                if not items:
+                    _refresh_vision_ui([], status="yaw fail / skipped")
+                    return []
+            items_ui = list(items)
             if not args.loop:
                 items = [max(items, key=lambda d: d["area"])]
+                items_ui = list(items)
             bases = []
             cams = []
             areas = []
+            grasp_quats = []
+            approach_dirs = []
+            lateral_dirs = []
+            yaw_degs = []
             assert R is not None and t is not None
             for it in items:
                 cam = it["cam_xyz"]
@@ -792,6 +1123,10 @@ def main() -> int:
                 bases.append(base.tolist())
                 cams.append(cam)
                 areas.append(float(it["area"]))
+                grasp_quats.append(it.get("grasp_quat"))
+                approach_dirs.append(it.get("approach_dir"))
+                lateral_dirs.append(it.get("lateral_dir"))
+                yaw_degs.append(it.get("yaw_deg"))
                 print(
                     f"[handeye] cam {tuple(round(float(x), 4) for x in cam)} → "
                     f"base {tuple(round(float(x), 4) for x in base)}"
@@ -805,9 +1140,21 @@ def main() -> int:
             sort_by=str(args.sort_by),
             cam_xyz_list=cams,
             areas=areas,
+            grasp_quats=grasp_quats,
+            approach_dirs=approach_dirs,
+            lateral_dirs=lateral_dirs,
+            yaw_degs=yaw_degs,
         )
         for i, pt in enumerate(planned):
-            print(f"[rank] #{i} dist={pt.dist_xy:.3f} xyz={pt.xyz}")
+            extra = ""
+            if pt.yaw_deg is not None:
+                extra = f"  yaw={pt.yaw_deg:.1f}°"
+            print(f"[rank] #{i} dist={pt.dist_xy:.3f} xyz={pt.xyz}{extra}")
+        if not _refresh_vision_ui(
+            items_ui if mock_queue is None else [],
+            status=f"n={len(planned)} planned",
+        ):
+            raise KeyboardInterrupt
         return planned
 
     url = f"ws://{args.ip}:{args.port}"
@@ -856,8 +1203,13 @@ def main() -> int:
         if args.loop:
             print(
                 f"[loop] on  sort={args.sort_by}  rescan_each={args.rescan_each_grasp}  "
-                f"idle={args.idle_sec}s  max_grasps={args.max_grasps}"
+                f"idle={args.idle_sec}s  max_grasps={args.max_grasps}  "
+                f"use_box_yaw={args.use_box_yaw}  show_vision={args.show_vision}"
             )
+        elif args.use_box_yaw:
+            print("[info] use_box_yaw=on：每目标估 yaw，沿长边逼近抓短边")
+        if live_ui is not None:
+            print("[info] 识别叠加窗已开（与 preview 同风格）；关窗或按 q 结束循环")
 
         grasp_n = 0
         while True:
@@ -872,7 +1224,15 @@ def main() -> int:
                     print("[done] 无可用目标，结束" + ("（dry-run）" if not do_send else ""))
                     return 0 if grasp_n else 3
                 print(f"[loop] 无目标，{args.idle_sec}s 后重试 …")
-                time.sleep(max(0.1, float(args.idle_sec)))
+                idle_t = max(0.1, float(args.idle_sec))
+                t_end = time.time() + idle_t
+                while time.time() < t_end:
+                    if live_ui is not None:
+                        live_ui.pump()
+                        if live_ui.should_quit():
+                            print("\n[done] 视觉窗口关闭，退出循环")
+                            return 0
+                    time.sleep(0.05)
                 continue
 
             batch = planned[:1] if args.rescan_each_grasp else planned
@@ -881,9 +1241,16 @@ def main() -> int:
 
             any_ok = False
             for pt in batch:
+                q_grasp = pt.grasp_quat if pt.grasp_quat is not None else grasp_q
+                yaw_note = f"  yaw={pt.yaw_deg:.1f}°" if pt.yaw_deg is not None else ""
+                quat_note = (
+                    f"align={grasp_q}  grasp={q_grasp}"
+                    if pt.grasp_quat is not None
+                    else f"quat={q_grasp}"
+                )
                 print(
                     f"\n[grasp] #{grasp_n + 1} xyz={pt.xyz} dist={pt.dist_xy:.3f} "
-                    f"quat={grasp_q}"
+                    f"{quat_note}{yaw_note}"
                 )
                 rc = execute_one_grasp(
                     ws=ws,
@@ -891,6 +1258,7 @@ def main() -> int:
                     do_send=do_send,
                     target_xyz=pt.xyz,
                     grasp_q=grasp_q,
+                    grasp_q_final=q_grasp if pt.grasp_quat is not None else None,
                     left_p=left_p,
                     left_q=left_q,
                     left_hold_joint=left_hold_joint,
@@ -902,6 +1270,8 @@ def main() -> int:
                     check_xyz_fn=_check_xyz,
                     ws_right=WS_RIGHT,
                     titles=titles,
+                    approach_dir=pt.approach_dir,
+                    lateral_dir=pt.lateral_dir,
                 )
                 if rc == 4:
                     print("[skip] 已跳过本目标 → 尝试下一个；若无下一个则等待重新识别")
@@ -934,11 +1304,21 @@ def main() -> int:
                 print(
                     f"[loop] 本轮目标均跳过/无效，{args.idle_sec}s 后重新识别 …"
                 )
-                time.sleep(max(0.1, float(args.idle_sec)))
+                idle_t = max(0.1, float(args.idle_sec))
+                t_end = time.time() + idle_t
+                while time.time() < t_end:
+                    if live_ui is not None:
+                        live_ui.pump()
+                        if live_ui.should_quit():
+                            print("\n[done] 视觉窗口关闭，退出循环")
+                            return 0
+                    time.sleep(0.05)
     except KeyboardInterrupt:
-        print("\n[done] Ctrl+C，退出循环")
+        print("\n[done] Ctrl+C / 关窗，退出循环")
         return 0
     finally:
+        if live_ui is not None:
+            live_ui.close()
         if vision_sess is not None:
             vision_sess.close()
         if ws is not None:

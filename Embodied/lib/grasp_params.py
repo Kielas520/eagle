@@ -82,6 +82,7 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "approach_y_eps": float(approach.get("y_eps_m", 0.02)),
         "x_standoff_m": float(approach.get("x_standoff_m", 0.0)),
         "movep_reach_eps_m": float(approach.get("movep_reach_eps_m", 0.035)),
+        "use_box_yaw": bool(approach.get("use_box_yaw", False)),
         "grasp_offset_base": offset_s,
         "right_z_min": (
             None
@@ -93,6 +94,7 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "skip_drop": bool(flags.get("skip_drop", False)),
         "skip_via": bool(flags.get("skip_via", False)),
         "preview": bool(flags.get("preview", False)),
+        "show_vision": bool(flags.get("show_vision", True)),
     }
 
     loop = cfg.get("loop") or {}
@@ -139,6 +141,14 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
 
 
 def movep_duration(args: Any, label: str) -> float:
-    if "Y-align" in label or "keep X" in label:
+    if (
+        "Y-align" in label
+        or "Y-to-long" in label
+        or "keep X" in label
+        or "Lateral-align" in label
+        or "keep approach" in label
+        or "rotate yaw" in label
+        or "pre-approach" in label
+    ):
         return float(getattr(args, "time_movep_y_align", getattr(args, "movep_time", 5.0)))
     return float(getattr(args, "time_movep_grasp", getattr(args, "movep_time", 5.0)))

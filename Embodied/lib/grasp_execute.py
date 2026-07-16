@@ -28,9 +28,21 @@ def execute_one_grasp(
     check_xyz_fn: Callable,
     ws_right: tuple,
     titles: dict[str, str],
+    approach_dir: list[float] | None = None,
+    lateral_dir: list[float] | None = None,
+    grasp_q_final: list[float] | None = None,
 ) -> int:
-    """成功 0；运动失败 2；超限/未到位跳过 4（跳过时尽量不留在半途）。"""
-    from grasp_approach import build_y_then_x_waypoints, stitch_right_movej
+    """成功 0；运动失败 2；超限/未到位跳过 4（跳过时尽量不留在半途）。
+
+    grasp_q：Y 对齐段姿态（home 固定 quat）。
+    grasp_q_final：若给定，转爪及之后路点使用（box yaw 模式）。
+    approach_dir：盒子 yaw 时传长边方向（沿长边逼近以抓短边）。
+    """
+    from grasp_approach import (
+        build_y_rotate_long_waypoints,
+        build_y_then_x_waypoints,
+        stitch_right_movej,
+    )
     from grasp_params import movep_duration
     from grasp_targets import format_limit_errors
 
@@ -73,7 +85,8 @@ def execute_one_grasp(
         if do_send:
             time.sleep(t_fin + 0.5)
 
-    def _wait_reach(label: str, want: list[float]) -> bool:
+    def _wait_reach(label: str, want: list[float], eps: float | None = None) -> bool:
+        tol = float(reach_eps if eps is None else eps)
         if not do_send or ws is None or fetch_tcp_fn is None:
             return True
         deadline = time.time() + float(movep_duration(args, label)) + 1.5
@@ -82,13 +95,13 @@ def execute_one_grasp(
             tcp = fetch_tcp_fn(ws, args.accid, args.timeout)
             last = list(tcp["right_position"])
             err = _xyz_err(last, want)
-            if err <= reach_eps:
+            if err <= tol:
                 print(f"[approach] {label} 到位 err={err:.3f}m now={last}")
                 return True
             time.sleep(0.15)
         print(
             f"[skip] {label} 未到位（可能 MoveP 空成功/不可达），"
-            f"目标={want} 实际={last} eps={reach_eps}m → 不闭爪，回 home，抓下一个"
+            f"目标={want} 实际={last} eps={tol}m → 不闭爪，回 home，抓下一个"
         )
         return False
 
@@ -116,25 +129,54 @@ def execute_one_grasp(
         right_cur = [float(target_xyz[0]) - 0.05, 0.0, float(target_xyz[2])]
         print(f"[approach] RIGHT dry-run assume xyz={right_cur}")
 
-    waypoints = build_y_then_x_waypoints(
-        right_cur,
-        target_xyz,
-        y_eps=float(args.approach_y_eps),
-        x_standoff_m=float(getattr(args, "x_standoff_m", 0.0)),
-        enabled=bool(args.y_first),
+    use_box_yaw = (
+        approach_dir is not None
+        and len(approach_dir) >= 2
+        and grasp_q_final is not None
     )
-    print(f"[approach] waypoints={len(waypoints)} → {[lb for lb, _ in waypoints]}")
+    # waypoints: (label, xyz, use_yaw)
+    if use_box_yaw:
+        standoff = float(getattr(args, "x_standoff_m", 0.0))
+        tagged = build_y_rotate_long_waypoints(
+            right_cur,
+            target_xyz,
+            long_dir=approach_dir,  # type: ignore[arg-type]
+            y_eps=float(args.approach_y_eps),
+            long_standoff_m=standoff,
+            enabled=bool(args.y_first),
+        )
+    else:
+        plain = build_y_then_x_waypoints(
+            right_cur,
+            target_xyz,
+            y_eps=float(args.approach_y_eps),
+            x_standoff_m=float(getattr(args, "x_standoff_m", 0.0)),
+            enabled=bool(args.y_first),
+        )
+        tagged = [(lb, xyz, False) for lb, xyz in plain]
 
-    # 必须能走出 X 段时，禁止只发一步就去夹
-    dx = abs(float(target_xyz[0]) - float(right_cur[0]))
-    if bool(args.y_first) and dx > float(getattr(args, "approach_y_eps", 0.02)) and len(waypoints) < 2:
+    print(
+        f"[approach] waypoints={len(tagged)} → "
+        f"{[(lb, 'yaw' if uy else 'home') for lb, _, uy in tagged]}"
+    )
+
+    if bool(args.y_first) and use_box_yaw and len(tagged) < 2:
+        print("[skip] box-yaw 路点过少，为安全跳过本目标、不动作")
+        return 4
+    if (
+        bool(args.y_first)
+        and not use_box_yaw
+        and abs(float(target_xyz[0]) - float(right_cur[0]))
+        > float(getattr(args, "approach_y_eps", 0.02))
+        and len(tagged) < 2
+    ):
         print(
-            f"[skip] 需要先 Y 再 X（ΔX={dx:.3f}m）但只规划了 {len(waypoints)} 段，"
-            f"为安全跳过本目标、不动作"
+            "[skip] 需要先 Y 再 X 逼近但只规划了 "
+            f"{len(tagged)} 段，为安全跳过本目标、不动作"
         )
         return 4
 
-    for label, xyz in waypoints:
+    for label, xyz, _uy in tagged:
         wp_reasons = format_limit_errors(
             xyz,
             right_z_min=z_min,
@@ -163,9 +205,14 @@ def execute_one_grasp(
         time.sleep(0.8)
 
     moved = False
-    for label, xyz in waypoints:
+    for label, xyz, use_yaw in tagged:
         t_mp = movep_duration(args, label)
-        pos14 = list(left_p) + list(left_q) + list(xyz) + list(grasp_q)
+        q_mp = grasp_q_final if (use_yaw and grasp_q_final is not None) else grasp_q
+        if use_yaw and grasp_q_final is not None:
+            print(f"[plan] MoveP → {label} 使用 yaw quat")
+        else:
+            print(f"[plan] MoveP → {label} 使用 home quat")
+        pos14 = list(left_p) + list(left_q) + list(xyz) + list(q_mp)
         print(f"[plan] MoveP → {label} xyz={xyz}  time={t_mp}s")
         ok = send_fn(
             ws,
@@ -183,7 +230,9 @@ def execute_one_grasp(
         moved = True
         if do_send:
             time.sleep(0.3)
-            if not _wait_reach(label, xyz):
+            # 原地转爪：位置几乎不变，容差略放宽
+            eps = reach_eps * 1.5 if "rotate" in label else reach_eps
+            if not _wait_reach(label, xyz, eps=eps):
                 _retreat_home()
                 return 4
 
