@@ -148,7 +148,7 @@ def main() -> int:
     # 保存路径
     output_dir = Path(config["calibration"]["output_dir"])
     if not output_dir.is_absolute():
-        output_dir = Path(__file__).resolve().parents[3] / output_dir
+        output_dir = Path(__file__).resolve().parents[2] / output_dir
 
     try:
         path = save(result, output_dir)

@@ -4,12 +4,16 @@
 """
 from __future__ import annotations
 
+import os
 import select
 import sys
+import termios
 import threading
 import time
+import tty
 from typing import Any
 
+import cv2
 import numpy as np
 
 try:
@@ -156,7 +160,7 @@ class Collector:
         if len(s.samples) >= s.min_samples:
             ops.append("[bold yellow]q[/bold yellow] 求解保存")
         ops.append("[bold]Ctrl+C[/bold] 退出")
-        bottom = Panel(Text("  │  ".join(ops)), border_style="blue")
+        bottom = Panel(Text.from_markup("  │  ".join(ops)), border_style="blue")
 
         layout["top"].update(Panel(header, border_style="bold white"))
         layout["body"].update(body)
@@ -165,55 +169,110 @@ class Collector:
 
     # ── 主循环 ────────────────────────────────────────────────────
 
+    def _handle_key(self, key: str) -> bool:
+        """处理按键；返回 True 表示应退出循环。"""
+        min_n = self.state.min_samples
+        if key == "enter":
+            with self.state.lock:
+                if self.state.tcp is None:
+                    self.state.status = "TCP 无数据"
+                    return False
+                if self.state.aruco is None:
+                    self.state.status = "ArUco 无检测"
+                    return False
+                s = Sample(
+                    T_base_tcp=self.state.tcp["T_base_tcp"].copy(),
+                    T_cam_marker=self.state.aruco["T_cam_marker"].copy(),
+                    index=len(self.state.samples) + 1,
+                )
+                self.state.samples.append(s)
+                self.state.status = f"已采样 #{s.index}"
+        elif key == "d" and self.state.samples:
+            with self.state.lock:
+                removed = self.state.samples.pop()
+                self.state.status = f"撤销 #{removed.index} → 剩余 {len(self.state.samples)}"
+        elif key == "q" and len(self.state.samples) >= min_n:
+            self.state.solved = True
+            return True
+        elif key == "c" or key == "esc":
+            self.state.running = False
+            return True
+        return False
+
+    def _enable_cbreak(self) -> None:
+        """终端设为 cbreak 模式，可逐字符读取无需回车。"""
+        self._saved_termios = termios.tcgetattr(sys.stdin)
+        tty.setcbreak(sys.stdin)
+
+    def _restore_terminal(self) -> None:
+        """恢复终端设置。"""
+        if hasattr(self, "_saved_termios"):
+            termios.tcsetattr(sys.stdin, termios.TCSADRAIN, self._saved_termios)
+
     def run(self) -> list[Sample]:
         self._cam_thread = threading.Thread(target=self._cam_loop, daemon=True)
         self._tcp_thread = threading.Thread(target=self._tcp_loop, daemon=True)
         self._cam_thread.start()
         self._tcp_thread.start()
 
-        min_n = self.state.min_samples
+        self._enable_cbreak()
+        try:
+            with Live(self._render(), console=self.console, refresh_per_second=8, screen=True) as live:
+                try:
+                    while self.state.running:
+                        live.update(self._render())
+                        ch = self._read_key()
 
-        with Live(self._render(), console=self.console, refresh_per_second=8, screen=True) as live:
-            try:
-                while self.state.running:
-                    live.update(self._render())
-                    self.camera.show()
-
-                    if select.select([sys.stdin], [], [], 0.05)[0]:
-                        key = sys.stdin.readline().strip()
-
-                        if key == "":
-                            # Enter = 采样
-                            with self.state.lock:
-                                if self.state.tcp is None:
-                                    self.state.status = "TCP 无数据"
-                                    continue
-                                if self.state.aruco is None:
-                                    self.state.status = "ArUco 无检测"
-                                    continue
-                                s = Sample(
-                                    T_base_tcp=self.state.tcp["T_base_tcp"].copy(),
-                                    T_cam_marker=self.state.aruco["T_cam_marker"].copy(),
-                                    index=len(self.state.samples) + 1,
-                                )
-                                self.state.samples.append(s)
-                                self.state.status = f"已采样 #{s.index}"
-                        elif key.lower() == "d" and self.state.samples:
-                            with self.state.lock:
-                                removed = self.state.samples.pop()
-                                self.state.status = f"撤销 #{removed.index} → 剩余 {len(self.state.samples)}"
-                        elif key.lower() == "q" and len(self.state.samples) >= min_n:
-                            self.state.solved = True
-                            break
-                        elif key.lower() == "c":
-                            return []
-            except KeyboardInterrupt:
-                return []
+                        if ch:
+                            if self._handle_key(ch):
+                                break
+                except KeyboardInterrupt:
+                    pass
+        finally:
+            self._restore_terminal()
 
         return self.state.samples
 
+    def _read_key(self) -> str:
+        """非阻塞读取单次按键（合并终端 cbreak + cv2 窗口）。"""
+        # 驱动 cv2 窗口刷新
+        cv_key = self.camera.show()
+
+        # 终端 stdin（cbreak 模式，逐字节可读）
+        if select.select([sys.stdin], [], [], 0.01)[0]:
+            b = os.read(sys.stdin.fileno(), 1)
+            if b == b"\r":
+                return "enter"
+            if b == b"\n":
+                return "enter"
+            if b == b"\x1b":
+                # ESC 序列：读更多字节判断方向键等
+                if select.select([sys.stdin], [], [], 0.0)[0]:
+                    rest = os.read(sys.stdin.fileno(), 2)
+                    if rest == b"[":
+                        # 可能是方向键开头，继续读
+                        if select.select([sys.stdin], [], [], 0.0)[0]:
+                            os.read(sys.stdin.fileno(), 1)
+                        return ""
+                    return "esc"
+                return "esc"
+            if b:
+                return b.decode("utf-8", errors="replace").lower()
+            return ""
+
+        # cv2 窗口按键（终端无输入时检查）
+        if cv_key not in (255, 0) and 0 < cv_key < 128:
+            if cv_key in (13, 141):
+                return "enter"
+            if cv_key == 27:
+                return "esc"
+            return chr(cv_key).lower()
+
+        return ""
+
     def stop(self) -> None:
         self.state.running = False
+        self._restore_terminal()
         if self._cam_thread:
             self._cam_thread.join(timeout=2)
         if self._tcp_thread:

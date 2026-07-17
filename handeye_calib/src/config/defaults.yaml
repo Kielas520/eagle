@@ -15,7 +15,7 @@ robot:
 
 calibration:
   min_samples: 3                 # 最少采样数（达到后可解）
-  output_dir: "Embodied/calib_data/handeye"  # 输出目录（相对项目根）
+  output_dir: "./Embodied/calib_data/handeye"  # 输出目录（相对项目根）
   method: "tsai"                 # 求解方法（当前仅 tsai）
 
 display:

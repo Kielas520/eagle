@@ -144,14 +144,14 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
 
     if pipeline == "yolo":
         y = vision.get("yolo") or {}
-        out["yolo"] = str(y.get("model", os.environ.get("YOLO_MODEL", str(_EMB.parent / "eagle_models" / "yolo" / "yolov8s.pt"))))
+        out["yolo"] = str(y.get("model", os.environ.get("YOLO_MODEL", str(Path.home() / "eagle_models" / "yolo" / "yolov8s.pt"))))
         out["class_name"] = str(y.get("class_name", "mouse"))
         out["conf"] = float(y.get("conf", 0.15))
     else:
         loc = vision.get("locate") or {}
         out["text"] = str(loc.get("text", "mouse"))
         out["mode"] = str(loc.get("mode", "phrase"))
-        out["model"] = str(loc.get("model", os.environ.get("LA_MODEL_PATH", str(_EMB.parent / "eagle_models" / "LocateAnything-3B"))))
+        out["model"] = str(loc.get("model", os.environ.get("LA_MODEL_PATH", str(Path.home() / "eagle_models" / "LocateAnything-3B"))))
         out["vlm_backend"] = str(loc.get("vlm_backend", "local"))
         out["vlm_server"] = str(loc.get("vlm_server", "http://127.0.0.1:8765"))
         out["vlm_api_key"] = str(loc.get("vlm_api_key", ""))

@@ -180,12 +180,12 @@ class KinectArucoCamera:
         self._win_name = name
         self._show_window = True
 
-    def show(self) -> None:
-        """刷新 cv2 窗口（每帧调用）。"""
+    def show(self) -> int:
+        """刷新 cv2 窗口（每帧调用），返回按键码（255 表示无按键）。"""
         if not self._show_window or self._last_vis is None:
-            return
+            return 255
         cv2.imshow(self._win_name, self._last_vis)
-        cv2.waitKey(1)
+        return cv2.waitKey(1) & 0xFF
 
     def close_window(self) -> None:
         """关闭 cv2 窗口。"""

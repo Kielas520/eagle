@@ -10,7 +10,7 @@ export EAGLE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export EAGLE_EMBODIED="$EAGLE_ROOT/Embodied"
 
 # ── 外部模型（gitignored） ──
-export EAGLE_MODELS="$EAGLE_ROOT/eagle_models"
+export EAGLE_MODELS="$HOME/eagle_models"
 export LA_MODEL_PATH="${LA_MODEL_PATH:-$EAGLE_MODELS/LocateAnything-3B}"
 export YOLO_MODEL_DIR="${YOLO_MODEL_DIR:-$EAGLE_MODELS/yolo}"
 export OSTRACK_DIR="${OSTRACK_DIR:-$EAGLE_MODELS/ostrack}"
