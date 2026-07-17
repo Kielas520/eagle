@@ -37,5 +37,5 @@ conda run -n locateanything yolo detect train \
 echo ""
 echo "训练完成。最佳权重通常在："
 echo "  ${ROOT}/${PROJECT}/${NAME}/weights/best.pt"
-echo "部署：复制到 /home/bbncf305/models/yolo/mouse_best.pt"
+echo "部署：复制到 /home/qingyan/eagle_models/yolo/mouse_best.pt"
 echo "  并修改 run/detect_kinect_live_yolo_3d.py 中 YOLO_MODEL 与 TARGET_CLASSES=\"mouse\""

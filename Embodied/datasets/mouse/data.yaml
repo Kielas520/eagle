@@ -1,7 +1,7 @@
 # YOLO 数据集配置（训练前请把 path 改成你的绝对路径）
 # 用法：yolo detect train data=datasets/mouse/data.yaml model=yolov8s.pt ...
 
-path: /home/bbncf305/eagle/Embodied/datasets/mouse
+path: /home/qingyan/eagle/Embodied/datasets/mouse
 train: images/train
 val: images/val
 

@@ -5,7 +5,7 @@
 
 直接运行：
     conda activate locateanything
-    cd /home/bbncf305/eagle/Embodied
+    cd /home/qingyan/eagle/Embodied
     python run/detect_kinect_live_yolo.py
 
 首次使用短名权重（如 yolov8n.pt）时，Ultralytics 会自动从 GitHub 下载。
@@ -18,10 +18,10 @@
 # ── 权重 / 模型路径说明 ─────────────────────────────────────────────────────
 #
 # 【YOLO 检测权重】参数 YOLO_MODEL
-#   推荐目录（与 LocateAnything 同级）：/home/bbncf305/models/yolo/
+#   推荐目录（与 LocateAnything 同级）：/home/qingyan/eagle_models/yolo/
 #   支持三种写法（Ultralytics 按序解析）：
 #     1) 绝对路径（推荐，便于管理）
-#        例：/home/bbncf305/models/yolo/yolov8n.pt
+#        例：/home/qingyan/eagle_models/yolo/yolov8n.pt
 #     2) 相对路径（相对运行时的 Embodied/ 工作目录）
 #        例：models/yolo/yolov8n.pt
 #     3) 官方短名（首次自动下载）
@@ -45,7 +45,7 @@
 # ── YOLO 检测 ───────────────────────────────────────────────────────────────
 
 # YOLO 权重路径（见上方说明）
-YOLO_MODEL = "/home/bbncf305/models/yolo/yolov8s.pt"
+YOLO_MODEL = "/home/qingyan/eagle_models/yolo/yolov8s.pt"
 
 YOLO_CONF = 0.12
 YOLO_IOU = 0.45

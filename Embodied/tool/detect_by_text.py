@@ -3,7 +3,7 @@
 
 直接运行（无需命令行参数）：
     conda activate locateanything
-    cd /home/bbncf305/eagle/Embodied
+    cd /home/qingyan/eagle/Embodied
     python tool/detect_by_text.py
 
 修改下方 ===== 用户配置 ===== 区域的参数即可。
@@ -22,10 +22,10 @@ TEXT = "person"
 MODE = "phrase"
 
 # LocateAnything 模型目录
-MODEL_PATH = "/home/bbncf305/models/LocateAnything-3B"
+MODEL_PATH = "/home/qingyan/eagle_models/LocateAnything-3B"
 
 # 输入图片路径
-IMAGE = "/home/bbncf305/models/LocateAnything-3B/assets/dense_object_detection.png"
+IMAGE = "/home/qingyan/eagle_models/LocateAnything-3B/assets/dense_object_detection.png"
 
 # 可视化结果保存路径；None 表示自动命名为 <原文件名>_detected.<后缀>
 OUTPUT = None  # 例: "examples/my_image_detected.jpg"

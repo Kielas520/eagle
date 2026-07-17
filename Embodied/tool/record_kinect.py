@@ -3,7 +3,7 @@
 
 直接运行：
     conda activate locateanything
-    cd /home/bbncf305/eagle/Embodied
+    cd /home/qingyan/eagle/Embodied
     python tool/record_kinect.py
 
 录完可用于 tool/detect_video.py 离线检测：

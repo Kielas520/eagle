@@ -33,7 +33,7 @@ except ImportError:
 
 # ── 默认配置（可用 CLI 覆盖）──────────────────────────────────────────────
 DEFAULT_HOME_JSON = _EMB / "tool" / "locate_grasp_home.json"
-DEFAULT_MODEL = "/home/bbncf305/models/LocateAnything-3B"
+DEFAULT_MODEL = "/home/qingyan/eagle_models/LocateAnything-3B"
 DEFAULT_HANDEYE_GLOB = str(_EMB / "calibration" / "handeye" / "**" / "*_calibration.json")
 
 WS_RIGHT = ((0.250, 0.732), (-0.900, 0.213), (-0.673, 0.5))

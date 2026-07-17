@@ -10,7 +10,7 @@
 
 模型 / 权重路径（由调用方传入 model_path，通常来自脚本的 YOLO_MODEL）：
     YOLO 检测权重
-        - 推荐：/home/bbncf305/models/yolo/yolov8n.pt
+        - 推荐：/home/qingyan/eagle_models/yolo/yolov8n.pt
         - 短名 yolov8n.pt 首次由 Ultralytics 自动下载
         - 缓存目录见 ~/.config/Ultralytics/settings.yaml 的 weights_dir
     DeepSORT ReID
@@ -351,7 +351,7 @@ class YoloMultiTrackPipeline:
     """YOLO + 多目标跟踪器一体化管线。
 
     Args:
-        model_path: 同 YoloDetector.model_path，推荐 /home/bbncf305/models/yolo/yolov8n.pt。
+        model_path: 同 YoloDetector.model_path，推荐 /home/qingyan/eagle_models/yolo/yolov8n.pt。
         tracker_kind: "bytetrack" | "deepsort"。
         conf / iou / device / target_classes: 传给 YoloDetector。
         fps: 相机帧率，用于 ByteTrack 内部时间步。

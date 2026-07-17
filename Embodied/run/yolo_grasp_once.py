@@ -38,7 +38,7 @@ except ImportError:
 
 # ── 默认配置（可用 CLI 覆盖）──────────────────────────────────────────────
 DEFAULT_HOME_JSON = _EMB / "tool" / "yolo_grasp_home.json"
-DEFAULT_YOLO = "/home/bbncf305/models/yolo/yolov8s.pt"
+DEFAULT_YOLO = "/home/qingyan/eagle_models/yolo/yolov8s.pt"
 DEFAULT_HANDEYE_GLOB = str(_EMB / "calibration" / "handeye" / "**" / "*_calibration.json")
 
 WS_RIGHT = ((0.250, 0.732), (-0.900, 0.213), (-0.673, 0.5))

@@ -6,7 +6,7 @@
 
 直接运行（无需命令行参数）：
     conda activate locateanything
-    cd /home/bbncf305/eagle/Embodied
+    cd /home/qingyan/eagle/Embodied
     python tool/detect_video.py
 
 修改下方 ===== 用户配置 ===== 区域的参数即可。
@@ -26,7 +26,7 @@ TEXT = "package"
 MODE = "phrase"
 
 # LocateAnything 模型目录
-MODEL_PATH = "/home/bbncf305/models/LocateAnything-3B"
+MODEL_PATH = "/home/qingyan/eagle_models/LocateAnything-3B"
 
 # 输入 MP4 路径（相对路径基于 Embodied/ 根目录）
 VIDEO = "examples/package.mp4"

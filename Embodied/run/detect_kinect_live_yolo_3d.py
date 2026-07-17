@@ -5,7 +5,7 @@
 
 直接运行：
     conda activate locateanything
-    cd /home/bbncf305/eagle/Embodied
+    cd /home/qingyan/eagle/Embodied
     python run/detect_kinect_live_yolo_3d.py
 
 ROS2 + RViz（Ubuntu 22.04 + Humble，base_Link 手眼 TF）：
@@ -39,9 +39,9 @@ RViz Fixed Frame = base_Link；物体 Marker 与相机视锥经手眼 TF 显示�
 # ── 权重 / 模型路径 ─────────────────────────────────────────────────────────
 #
 # 【YOLO 检测权重】YOLO_MODEL
-#   推荐目录（与 LocateAnything 同级）：/home/bbncf305/models/yolo/
+#   推荐目录（与 LocateAnything 同级）：/home/qingyan/eagle_models/yolo/
 #   支持三种写法（Ultralytics 按序解析）：
-#     1) 绝对路径（推荐）  /home/bbncf305/models/yolo/yolov8n.pt
+#     1) 绝对路径（推荐）  /home/qingyan/eagle_models/yolo/yolov8n.pt
 #     2) 相对 Embodied/    models/yolo/yolov8n.pt
 #     3) 官方短名（首次自动下载）  yolov8n.pt
 #   自动下载缓存：Embodied/weights/ 或 ~/.config/Ultralytics/settings.yaml
@@ -54,7 +54,7 @@ RViz Fixed Frame = base_Link；物体 Marker 与相机视锥经手眼 TF 显示�
 # ── YOLO 检测 ───────────────────────────────────────────────────────────────
 
 # YOLO 权重路径（见上方说明）；小物体漏检可换 yolov8s.pt
-YOLO_MODEL = "/home/bbncf305/models/yolo/yolov8s.pt"
+YOLO_MODEL = "/home/qingyan/eagle_models/yolo/yolov8s.pt"
 
 # 检测置信度阈值；越高误检越少、漏检越多。鼠标等小目标建议 0.10–0.20
 YOLO_CONF = 0.10

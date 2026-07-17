@@ -3,7 +3,7 @@
 
 直接运行（无需命令行参数）：
     conda activate locateanything
-    cd /home/bbncf305/eagle/Embodied
+    cd /home/qingyan/eagle/Embodied
     python run/detect_kinect_live.py
 
 修改下方 ===== 用户配置 ===== 区域的参数即可。
@@ -23,7 +23,7 @@ TEXT = "mouse"
 MODE = "phrase"
 
 # LocateAnything 模型目录（VLM_BACKEND=local 时使用）
-MODEL_PATH = "/home/bbncf305/models/LocateAnything-3B"
+MODEL_PATH = "/home/qingyan/eagle_models/LocateAnything-3B"
 
 # VLM 推理后端："local" 本机 GPU | "remote" HTTP 服务（H100 等）
 VLM_BACKEND = "local"
@@ -60,7 +60,7 @@ TRACKER = "ostrack"
 
 # OSTrack 配置（TRACKER="ostrack" 时生效）
 OSTRACK_PATH = "~/OSTrack"
-OSTRACK_CHECKPOINT = "/home/bbncf305/OSTrack/output/checkpoints/train/ostrack/damo/cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin"
+OSTRACK_CHECKPOINT = "/home/qingyan/OSTrack/output/checkpoints/train/ostrack/damo/cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin"
 OSTRACK_CONFIG = "vitb_256_mae_ce_32x4_ep300"
 OSTRACK_DEVICE = "cuda"
 

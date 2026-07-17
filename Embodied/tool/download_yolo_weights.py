@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""下载 Ultralytics YOLO 官方 COCO 预训练权重到 /home/bbncf305/models/yolo/"""
+"""下载 Ultralytics YOLO 官方 COCO 预训练权重到 /home/qingyan/eagle_models/yolo/"""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import shutil
 import sys
 from pathlib import Path
 
-DEST_DIR = Path("/home/bbncf305/models/yolo")
+DEST_DIR = Path("/home/qingyan/eagle_models/yolo")
 DEFAULT_MODELS = ["yolov8n.pt", "yolov8s.pt"]
 
 

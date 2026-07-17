@@ -7,7 +7,7 @@ VLM 出框后 init session，中间每帧 track_batch 更新框。接口与 BoxT
 依赖：
   1. OSTrack 源码仓库（默认 ~/OSTrack，或环境变量 OSTRACK_PATH）
   2. 预训练权重（OSTRACK_CHECKPOINT 或构造参数 checkpoint）
-  3. Magpie tracking_pkg 核心：/home/bbncf305/Magpie/src/tracking_pkg/tracking_pkg
+  3. Magpie tracking_pkg 核心：/home/qingyan/Magpie/src/tracking_pkg/tracking_pkg
 """
 
 from __future__ import annotations
@@ -20,13 +20,13 @@ import numpy as np
 
 MAGPIE_TRACKING_PKG = os.environ.get(
     "MAGPIE_TRACKING_PKG",
-    "/home/bbncf305/Magpie/src/tracking_pkg/tracking_pkg",
+    "/home/qingyan/Magpie/src/tracking_pkg/tracking_pkg",
 )
 DEFAULT_OSTRACK_PATH = os.path.join(os.path.expanduser("~"), "OSTrack")
 DEFAULT_OSTRACK_CONFIG = "vitb_256_mae_ce_32x4_ep300"
 DEFAULT_CHECKPOINT_CANDIDATES = [
     os.environ.get("OSTRACK_CHECKPOINT", ""),
-    "/home/bbncf305/OSTrack/output/checkpoints/train/ostrack/damo/cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin",
+    "/home/qingyan/OSTrack/output/checkpoints/train/ostrack/damo/cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin",
     os.path.join(os.path.expanduser("~"), "OSTrack/output/checkpoints/train/ostrack/damo/cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin"),
     os.path.join(os.path.expanduser("~"), "OSTrack/output/checkpoints/train/ostrack/pytorch_model.bin"),
     "/home/tsingtech/OSTrack/output/checkpoints/train/ostrack/pytorch_model.bin",
