@@ -325,6 +325,87 @@ def estimate_box_long_edge_yaw(
     )
 
 
+def fuse_aruco_into_box_yaw(
+    depth_est: BoxYawEstimate | None,
+    frame_bgr,
+    box: dict,
+    *,
+    fx: float,
+    fy: float,
+    cx: float,
+    cy: float,
+    R_cam_to_base: np.ndarray | None = None,
+    t_cam_to_base: np.ndarray | None = None,
+    aruco_cfg: dict | None = None,
+) -> tuple[BoxYawEstimate | None, object | None]:
+    """有 ArUco 时用其覆盖朝向；尺寸/中心仍优先 depth。返回 (est, aruco_est|None)。"""
+    from aruco_yaw_estimate import detect_aruco_yaw
+
+    cfg = aruco_cfg or {}
+    if not bool(cfg.get("enabled", False)):
+        return depth_est, None
+    if frame_bgr is None:
+        return depth_est, None
+
+    aruco = detect_aruco_yaw(
+        np.asarray(frame_bgr),
+        fx=fx,
+        fy=fy,
+        cx=cx,
+        cy=cy,
+        R_cam_to_base=R_cam_to_base,
+        t_cam_to_base=t_cam_to_base,
+        box=box,
+        dictionary=str(cfg.get("dictionary", "DICT_4X4_50")),
+        marker_id=int(cfg.get("marker_id", 0)),
+        marker_size_m=float(cfg.get("marker_size_m", 0.025)),
+        long_axis=str(cfg.get("long_axis", "x")),
+        yaw_offset_deg=float(cfg.get("yaw_offset_deg", 0.0)),
+        require_in_box=bool(cfg.get("require_in_box", True)),
+    )
+    if aruco is None:
+        return depth_est, None
+
+    if depth_est is None:
+        # 仅 ArUco：占位尺寸，跳过 L/W 扁盒检查时用
+        fused = BoxYawEstimate(
+            yaw_rad=aruco.yaw_rad,
+            long_axis_xy=aruco.long_axis_xy,
+            short_axis_xy=aruco.short_axis_xy,
+            center_base=aruco.center_base,
+            center_cam=aruco.center_cam,
+            length_m=float(cfg.get("marker_size_m", 0.025)) * 4.0,
+            width_m=float(cfg.get("marker_size_m", 0.025)) * 2.0,
+            n_points=4,
+            method="aruco_only",
+            image_corners=[(float(p[0]), float(p[1])) for p in aruco.corners_px],
+            long_ends_px=(
+                (float(aruco.corners_px[0, 0]), float(aruco.corners_px[0, 1])),
+                (float(aruco.corners_px[1, 0]), float(aruco.corners_px[1, 1])),
+            ),
+            short_arrow_px=None,
+            yaw_source=aruco.yaw_source,
+        )
+        return fused, aruco
+
+    fused = BoxYawEstimate(
+        yaw_rad=aruco.yaw_rad,
+        long_axis_xy=aruco.long_axis_xy.copy(),
+        short_axis_xy=aruco.short_axis_xy.copy(),
+        center_base=depth_est.center_base,
+        center_cam=depth_est.center_cam,
+        length_m=depth_est.length_m,
+        width_m=depth_est.width_m,
+        n_points=depth_est.n_points,
+        method=f"aruco+{depth_est.method}",
+        image_corners=list(depth_est.image_corners),
+        long_ends_px=depth_est.long_ends_px,
+        short_arrow_px=depth_est.short_arrow_px,
+        yaw_source=aruco.yaw_source,
+    )
+    return fused, aruco
+
+
 def project_base_xy_to_pixel(
     p_base_xy: np.ndarray,
     z_base: float,

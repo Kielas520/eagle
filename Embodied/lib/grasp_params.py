@@ -63,6 +63,12 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "time_movej_to_home": float(times.get("movej_to_home", 5.0)),
         "time_movep_y_align": float(times.get("movep_y_align", 5.0)),
         "time_movep_grasp": float(times.get("movep_grasp", 5.0)),
+        "time_movep_rotate_yaw": float(
+            times.get(
+                "movep_rotate_yaw",
+                float(times.get("movep_y_align", 5.0)) * 1.4,
+            )
+        ),
         # 抓后先去 via（兼容旧键 movej_home_after_grasp）
         "time_movej_via_after_grasp": float(
             times.get(
@@ -82,6 +88,7 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "approach_y_eps": float(approach.get("y_eps_m", 0.02)),
         "x_standoff_m": float(approach.get("x_standoff_m", 0.0)),
         "movep_reach_eps_m": float(approach.get("movep_reach_eps_m", 0.035)),
+        "movep_quat_eps_deg": float(approach.get("movep_quat_eps_deg", 12.0)),
         "use_box_yaw": bool(approach.get("use_box_yaw", False)),
         "grasp_offset_base": offset_s,
         "right_z_min": (
@@ -95,6 +102,17 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "skip_via": bool(flags.get("skip_via", False)),
         "preview": bool(flags.get("preview", False)),
         "show_vision": bool(flags.get("show_vision", True)),
+    }
+
+    aruco = cfg.get("aruco_yaw") or approach.get("aruco_yaw") or {}
+    out["aruco_yaw"] = {
+        "enabled": bool(aruco.get("enabled", False)),
+        "dictionary": str(aruco.get("dictionary", "DICT_4X4_50")),
+        "marker_id": int(aruco.get("marker_id", 0)),
+        "marker_size_m": float(aruco.get("marker_size_m", 0.025)),
+        "long_axis": str(aruco.get("long_axis", "x")),
+        "yaw_offset_deg": float(aruco.get("yaw_offset_deg", 0.0)),
+        "require_in_box": bool(aruco.get("require_in_box", True)),
     }
 
     loop = cfg.get("loop") or {}
@@ -141,13 +159,19 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
 
 
 def movep_duration(args: Any, label: str) -> float:
+    if "rotate yaw" in label:
+        # 原地转爪比平移更吃时长；单独可配，默认比 Y 对齐更慢
+        dedicated = getattr(args, "time_movep_rotate_yaw", None)
+        if dedicated is not None:
+            return float(dedicated)
+        base = float(getattr(args, "time_movep_y_align", getattr(args, "movep_time", 5.0)))
+        return max(base, base * 1.4)
     if (
         "Y-align" in label
         or "Y-to-long" in label
         or "keep X" in label
         or "Lateral-align" in label
         or "keep approach" in label
-        or "rotate yaw" in label
         or "pre-approach" in label
     ):
         return float(getattr(args, "time_movep_y_align", getattr(args, "movep_time", 5.0)))
