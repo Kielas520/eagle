@@ -150,7 +150,15 @@
       "vlm_api_key": "95e4061b9f576f0b32238bb94bc06bfa",
       "vlm_timeout": 120.0,
       "infer_scale": 0.6,
-      "_comment_infer_scale": "推理前缩放，0.6=更快；1.0=原分辨率更准更慢"
+      "_comment_infer_scale": "推理前缩放，0.6=更快；1.0=原分辨率更准更慢",
+      "tracker": {
+        "_comment": "VLM 出框后 settle 帧跟框；none=复用框 | ostrack | csrt。CLI --tracker 可覆盖",
+        "kind": "ostrack",
+        "ostrack_path": "~/OSTrack",
+        "checkpoint": "/home/bbncf305/OSTrack/output/checkpoints/train/ostrack/damo/cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin",
+        "config": "vitb_256_mae_ce_32x4_ep300",
+        "device": "cuda"
+      }
     }
   }
 }

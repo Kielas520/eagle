@@ -154,6 +154,26 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         out["vlm_api_key"] = str(loc.get("vlm_api_key", ""))
         out["vlm_timeout"] = float(loc.get("vlm_timeout", 120.0))
         out["infer_scale"] = float(loc.get("infer_scale", 0.6))
+        # 中间帧追踪（仅 locate 抓取管线）
+        tr = loc.get("tracker") or vision.get("tracker") or {}
+        if isinstance(tr, str):
+            tr = {"kind": tr}
+        kind = str(tr.get("kind", "none")).strip().lower()
+        out["tracker_kind"] = kind
+        out["tracker"] = {
+            "kind": kind,
+            "ostrack_path": str(tr.get("ostrack_path", "~/OSTrack")),
+            "checkpoint": str(
+                tr.get(
+                    "checkpoint",
+                    "/home/bbncf305/OSTrack/output/checkpoints/train/ostrack/damo/"
+                    "cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin",
+                )
+                or ""
+            ),
+            "config": str(tr.get("config", "vitb_256_mae_ce_32x4_ep300")),
+            "device": str(tr.get("device", "cuda")),
+        }
 
     return out
 
