@@ -20,8 +20,9 @@ echo "连续: bash tool/locate_grasp.sh --loop   # 多目标近→远，扫完�
 echo "斜放抓短边: --use-box-yaw → Y移到(当前X∩长边直线)交点 → 转爪 → 沿该朝向(长边)逼近"
 echo "ArUco朝向: grasp_params.json → aruco_yaw（DICT_4X4 id0 25mm）；有码时优先覆盖 yaw"
 echo "追踪: vision.locate.tracker.kind=ostrack（默认）；关: --tracker none"
+echo "ROI: bash tool/draw_grasp_roi.sh 划定；vision.roi.enabled=true 时只抓 ROI 内"
 echo "视觉窗: 默认开启（同 preview 叠加）；关窗用 --no-show-vision"
-echo "示例: bash tool/locate_grasp.sh --loop --text 盒子 --use-box-yaw --yes"
+echo "示例: bash tool/locate_grasp.sh --loop --text 盒子 --use-close-box-yaw --yes"
 echo ""
 
 exec python "$EMBODIED/run/locate_grasp_once.py" --params "$PARAMS" "$@"

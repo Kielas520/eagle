@@ -292,7 +292,8 @@ def build_close_box_yaw_waypoints(
     length_m: float,
     width_m: float,
     rect_multiplier: float = 2.0,
-    approach_limit_m: float = 0.05,
+    approach_limit_m: float = 0.0,
+    grasp_along_inset_m: float = 0.03,
     long_standoff_m: float = 0.05,
     y_eps: float = 0.02,
     enabled: bool = True,
@@ -308,7 +309,8 @@ def build_close_box_yaw_waypoints(
       2) 沿 base Y 从 wp1 平移到 wp2
       3) 原地转 yaw (yaw quat)
       4) 可选 pre-approach
-      5) 沿长边逼近，在距物体中心 = width_m/2 + approach_limit_m 处停止
+      5) 沿长边逼近，停在距中心 stop_dist = width/2 + limit - inset
+         （inset>0 表示越过短边深入盒内，补偿 TCP 相对指尖偏后）
 
     返回 [(label, xyz, use_yaw_quat), ...]
     """
@@ -320,10 +322,17 @@ def build_close_box_yaw_waypoints(
     )
     out: list[tuple[str, list[float], bool]] = []
 
+    def _stop_dist() -> float:
+        return (
+            float(width_m) * 0.5
+            + float(approach_limit_m)
+            - float(grasp_along_inset_m)
+        )
+
     if not enabled:
-        stop_dist = float(width_m) * 0.5 + float(approach_limit_m)
         ld = _unit_xy(long_dir)
-        final_xyz = [tx - ld[0] * stop_dist, ty - ld[1] * stop_dist, tz]
+        sd = _stop_dist()
+        final_xyz = [tx - ld[0] * sd, ty - ld[1] * sd, tz]
         return [("grasp (along long)", final_xyz, True)]
 
     # ── Phase 1: 约束矩形求交 ──
@@ -363,7 +372,14 @@ def build_close_box_yaw_waypoints(
             wp2 = [rect_edge_x, wp2_y, tz]
 
     approach_unit = _unit_xy([tx - wp2[0], ty - wp2[1]])
-    stop_dist = float(width_m) * 0.5 + float(approach_limit_m)
+    # 停在短边外沿再沿逼近方向深入 inset：TCP 在爪根，需穿过几何边才能夹住
+    # stop = width/2 + limit - inset；inset>0 更深入，limit>0 更靠外
+    stop_dist = _stop_dist()
+    if stop_dist < 0.0:
+        print(
+            f"[approach] close_box_yaw stop_dist={stop_dist:.3f}<0 "
+            f"（越过中心，深入较多）；将夹到中心偏里侧"
+        )
     final_xyz = [
         tx - approach_unit[0] * stop_dist,
         ty - approach_unit[1] * stop_dist,
@@ -404,7 +420,9 @@ def build_close_box_yaw_waypoints(
     print(
         f"[approach] close_box_yaw L={L:.3f} rect_edge_x={rect_edge_x:.3f} "
         f"wp1=({wp1[0]:.3f},{wp1[1]:.3f}) wp2=({wp2[0]:.3f},{wp2[1]:.3f}) "
-        f"stop_dist={stop_dist:.3f} final=({final_xyz[0]:.3f},{final_xyz[1]:.3f}) "
+        f"stop_dist={stop_dist:.3f} (W/2+limit-inset="
+        f"{width_m*0.5:.3f}+{approach_limit_m:.3f}-{grasp_along_inset_m:.3f}) "
+        f"final=({final_xyz[0]:.3f},{final_xyz[1]:.3f}) "
         f"long_dir=[{ld[0]:.3f},{ld[1]:.3f}] approach=[{approach_unit[0]:.3f},{approach_unit[1]:.3f}]"
     )
 

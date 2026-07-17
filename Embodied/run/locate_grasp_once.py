@@ -407,6 +407,7 @@ class GraspLiveOverlay:
         status: str = "",
         query: str = "",
         aruco_cfg: dict | None = None,
+        roi: dict | None = None,
     ) -> None:
         from PIL import ImageDraw
 
@@ -418,12 +419,13 @@ class GraspLiveOverlay:
         from detect_kinect_live import box_center
         from kinect_depth_utils import bbox_to_xyz_camera
         from aruco_yaw_estimate import draw_aruco_yaw_overlay
+        from vision_roi import draw_roi_overlay
 
         img = frame_rgb.copy()
         draw = ImageDraw.Draw(img)
         draw.text(
             (10, 8),
-            "LIVE grasp | yellow=OBB  cyan=LONG  magenta=SHORT | green=ArUco | q=quit",
+            "LIVE grasp | orange=ROI | yellow=OBB | green=ArUco | q=quit",
             fill=(255, 220, 0),
             font=self._font,
         )
@@ -433,6 +435,8 @@ class GraspLiveOverlay:
             fill=(200, 200, 200),
             font=self._font,
         )
+        fw, fh = img.size
+        draw_roi_overlay(draw, roi, font=self._font, frame_size=(fw, fh))
 
         # 优先画有深度的 items；否则只画框
         boxes = [it["box"] for it in items if it.get("box")]
@@ -697,6 +701,7 @@ def run_vision_preview(
     display_width: int = 960,
     aruco_cfg: dict | None = None,
     tracker_cfg: dict | None = None,
+    roi: dict | None = None,
 ) -> int:
     """仅预览：按 i 重新 Infer，按 q 退出；绝不发运动。"""
     import cv2
@@ -713,6 +718,7 @@ def run_vision_preview(
     from aruco_yaw_estimate import draw_aruco_yaw_overlay
     from kinect_depth_utils import bbox_to_xyz_camera, get_color_intrinsics
     from kinect_utils import open_kinect
+    from vision_roi import draw_roi_overlay, filter_items_by_roi, normalize_roi
 
     if not tkinter_available():
         print("[error] 无显示环境（DISPLAY），无法 --preview", file=sys.stderr)
@@ -744,9 +750,11 @@ def run_vision_preview(
     viewer = TkLiveViewer("LocateAnything grasp preview (q=quit i=infer)", _force, display_width)
     tracker = _create_grasp_tracker(tracker_cfg)
     track_tag = getattr(tracker, "label", "none") if tracker else "none"
+    roi_n = normalize_roi(roi)
     print(
-        f"[preview] 绿框=检测；黄框=顶面旋转外接；青线=长边；品红=短边；绿码=ArUco；"
-        f"tracker={track_tag}；有 ArUco 时优先用码朝向；i=重识别，q=退出。不控臂。"
+        f"[preview] 绿框=检测；橙框=ROI；黄框=顶面旋转外接；青线=长边；品红=短边；绿码=ArUco；"
+        f"tracker={track_tag}；roi={'on' if roi_n else 'off'}；"
+        f"有 ArUco 时优先用码朝向；i=重识别，q=退出。不控臂。"
     )
 
     try:
@@ -769,6 +777,14 @@ def run_vision_preview(
                 )
                 boxes = sanitize_boxes(boxes, w, h)
                 print(f"[preview] infer {len(boxes)} box(es) in {(time.time()-t0)*1000:.0f} ms")
+                if roi_n is not None:
+                    as_items = [{"box": b} for b in boxes]
+                    kept, dropped = filter_items_by_roi(
+                        as_items, roi, frame_w=w, frame_h=h
+                    )
+                    boxes = [it["box"] for it in kept]
+                    if dropped:
+                        print(f"[preview] ROI 过滤掉 {dropped} 个目标，保留 {len(boxes)}")
                 if tracker is not None and boxes:
                     try:
                         tracker.reset(frame_bgr, boxes)
@@ -779,13 +795,20 @@ def run_vision_preview(
                     upd = tracker.update(frame_bgr)
                     if upd:
                         boxes = sanitize_boxes(upd, w, h)
+                        if roi_n is not None:
+                            as_items = [{"box": b} for b in boxes]
+                            kept, _ = filter_items_by_roi(
+                                as_items, roi, frame_w=w, frame_h=h
+                            )
+                            boxes = [it["box"] for it in kept]
                 except Exception as exc:
                     print(f"[warn] tracker update 失败: {exc}")
 
             draw = ImageDraw.Draw(frame_rgb)
+            draw_roi_overlay(draw, roi, font=font, frame_size=(w, h))
             draw.text(
                 (10, 8),
-                f"PREVIEW | tracker={track_tag} | yellow=OBB cyan=LONG | q/i",
+                f"PREVIEW | orange=ROI tracker={track_tag} | q/i",
                 fill=(255, 220, 0),
                 font=font,
             )
@@ -1018,8 +1041,14 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--approach-limit-m",
         type=float,
-        default=float(defaults.get("approach_limit_m", 0.05)),
-        help="close_box_yaw 逼近停止距离(米)，从物体中心沿长边偏移=width/2+limit",
+        default=float(defaults.get("approach_limit_m", 0.0)),
+        help="close_box_yaw：短边外额外留白(米)；越大越靠外",
+    )
+    p.add_argument(
+        "--grasp-along-inset-m",
+        type=float,
+        default=float(defaults.get("grasp_along_inset_m", 0.03)),
+        help="close_box_yaw：越过短边再深入(米)；夹不住就加大",
     )
     p.add_argument(
         "--close-rect-multiplier",
@@ -1143,6 +1172,18 @@ def parse_args() -> argparse.Namespace:
     tr["kind"] = str(args.tracker)
     args.tracker = tr
     print(f"[vision] tracker={tr.get('kind', 'none')}")
+    args.vision_roi = dict(defaults.get("vision_roi") or {})
+    from vision_roi import normalize_roi
+
+    if normalize_roi(args.vision_roi):
+        r = args.vision_roi
+        print(
+            f"[vision] ROI on  "
+            f"({r.get('x1')},{r.get('y1')})-({r.get('x2')},{r.get('y2')})  "
+            f"ref={r.get('image_width')}x{r.get('image_height')}"
+        )
+    else:
+        print("[vision] ROI off")
     args.params = pre_args.params
     print(f"[params] {Path(args.params).resolve()}")
     return args
@@ -1180,6 +1221,7 @@ def main() -> int:
             grasp_offset=offset,
             aruco_cfg=getattr(args, "aruco_yaw", None),
             tracker_cfg=getattr(args, "tracker", None),
+            roi=getattr(args, "vision_roi", None),
         )
 
     do_send = bool(args.yes) and not args.dry_run
@@ -1311,6 +1353,7 @@ def main() -> int:
             status=status,
             query=str(args.text),
             aruco_cfg=getattr(args, "aruco_yaw", None),
+            roi=getattr(args, "vision_roi", None),
         )
         return not live_ui.should_quit()
 
@@ -1354,6 +1397,21 @@ def main() -> int:
                     settle_frames=args.settle_frames,
                     tracker_cfg=getattr(args, "tracker", None),
                 )
+            if items:
+                from vision_roi import filter_items_by_roi
+
+                fw = fh = None
+                if vision_sess is not None and vision_sess.last_frame_bgr is not None:
+                    fh, fw = vision_sess.last_frame_bgr.shape[:2]
+                kept, dropped = filter_items_by_roi(
+                    items,
+                    getattr(args, "vision_roi", None),
+                    frame_w=fw,
+                    frame_h=fh,
+                )
+                if dropped:
+                    print(f"[roi] 过滤掉 {dropped} 个 ROI 外目标，保留 {len(kept)}")
+                items = kept
             if not items:
                 _refresh_vision_ui([], status="no target")
                 return []
@@ -1487,7 +1545,11 @@ def main() -> int:
                 f"use_box_yaw={args.use_box_yaw}  close_box_yaw={args.use_close_box_yaw}  show_vision={args.show_vision}"
             )
         elif args.use_close_box_yaw:
-            print(f"[info] close_box_yaw=on：约束矩形+沿长边逼近  limit={args.approach_limit_m}m  mult={args.close_rect_multiplier}")
+            print(
+                f"[info] close_box_yaw=on：约束矩形+沿长边逼近  "
+                f"limit={args.approach_limit_m}m  inset={args.grasp_along_inset_m}m  "
+                f"mult={args.close_rect_multiplier}"
+            )
         elif args.use_box_yaw:
             print("[info] use_box_yaw=on：每目标估 yaw，沿长边逼近抓短边")
         if live_ui is not None:

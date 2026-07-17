@@ -1,7 +1,6 @@
 {
   "_comment": "YOLO / LocateAnything 抓取共用参数。改本文件即可；sh 会自动读取。真机务必自己加 --yes，默认不会动臂。",
   "_comment_flow": "流程: MoveJ→home(双臂) → 开爪 → 视觉 → MoveP抓 → 闭爪 → via(仅右) → drop开爪(仅右) → via(仅右) → home(仅右)。左手 home 后全程锁定。连续抓取见 loop + CLI --loop。",
-
   "robot": {
     "_comment": "上层 WebSocket 连接；timeout=收应答最长等待(秒)，与下面 times 运动时长无关",
     "ip": "10.192.1.2",
@@ -9,16 +8,13 @@
     "accid": "DACH_TRON2A_130",
     "timeout": 15.0
   },
-
   "home_json": {
     "_comment": "存 home/drop/via 关节与抓取四元数；相对 Embodied/ 路径。yolo 与 locate 可各用一份（内容可相同）",
     "yolo": "tool/yolo_grasp_home.json",
     "locate": "tool/locate_grasp_home.json"
   },
-
   "handeye_json": null,
   "_comment_handeye_json": "手眼标定 JSON 路径；null=自动用 calibration/handeye 下最新 *_calibration.json",
-
   "times": {
     "_comment": "单位：秒。数值越大该段越慢（SDK 用 time 控制整段时长，不是速度百分比）",
     "movej_to_home": 1.5,
@@ -38,19 +34,26 @@
     "movej_home_after_drop": 1.5,
     "_comment_movej_home_after_drop": "第二次 via 之后回 home（仅右臂）"
   },
-
   "claw": {
     "_comment": "逐际二指爪；opening 0=闭合 100=张开；speed/force 范围约 0–100",
     "open_pct": 100.0,
     "_comment_open_pct": "开爪开口度（抓前、丢包时）",
     "close_pct": 50.0,
-    "_comment_close_pct": "抓取闭合开口度",
+    "_comment_close_pct": "固定闭合开口度；close_from_short_side=false 时用；有短边估计失败时也回退此项",
+    "max_open_m": 0.08,
+    "_comment_max_open_m": "夹爪最大开口实测(米)；约 8cm。opening%=距离/max_open_m*100",
+    "close_from_short_side": true,
+    "_comment_close_from_short_side": "true=闭合开口=短边长度×close_short_ratio（需视觉估出 width）；false=固定 close_pct",
+    "close_short_ratio": 0.7,
+    "_comment_close_short_ratio": "闭合目标开口 = 短边(m)×该比例；0.7=夹紧约七成短边宽",
+    "close_pct_min": 5.0,
+    "close_pct_max": 95.0,
+    "_comment_close_pct_clamp": "由短边换算出的 opening% 再钳到此区间，防估宽异常",
     "speed": 70.0,
     "force": 50.0,
     "hold_after_grasp_sec": 0.3,
     "_comment_hold_after_grasp_sec": "闭合后停顿再去 via，单位秒"
   },
-
   "approach": {
     "_comment": "笛卡尔逼近策略（base_Link）",
     "y_first": true,
@@ -59,11 +62,15 @@
     "_comment_y_eps_m": "当前与目标 |ΔY|、|ΔZ| 都小于该值(米)则跳过 Y 中继，直接 X 抓取",
     "x_standoff_m": 0.0,
     "_comment_x_standoff_m": "米。默认管线：>0 时 Y 对齐可更靠后的 X。use_box_yaw：>0=长边外侧预瞄再推入；0=转爪后直接推到目标（不做那段往前拱）",
-    "grasp_offset_base_m": [0.0, 0.01, 0.0],
+    "grasp_offset_base_m": [
+      0.0,
+      0.01,
+      0.0
+    ],
     "_comment_grasp_offset_base_m": "叠到目标 XYZ 的偏置 [dx,dy,dz] 米（base_Link）；一般只改下面的 grasp_z_offset_m 即可",
     "grasp_z_offset_m": -0.02,
     "_comment_grasp_z_offset_m": "抓取高度补偿(米)，加在 base Z 上。+Z 向上：往下抓更深用负数，如 -0.03≈再往下 3cm；抓太深改小绝对值或改正",
-    "right_z_min_m": -0.4130,
+    "right_z_min_m": -0.413,
     "_comment_right_z_min_m": "右臂 TCP 在 base_Link 下的 Z 下限(米)；偏置后 Z 低于此值则跳过该目标、不做任何动作。null=不检查",
     "movep_reach_eps_m": 0.035,
     "_comment_movep_reach_eps_m": "每段 MoveP 后读 TCP，与目标最大轴误差超过该值(米)则视为未到位：不闭爪、右臂回 home、跳过抓下一个",
@@ -73,12 +80,13 @@
     "_comment_use_box_yaw": "true=Locate：Y移到(当前X∩长边直线)交点→转爪→沿长边朝向逼近抓短边；false=固定quat+原Y/X",
     "use_close_box_yaw": false,
     "_comment_close_box_yaw": "true=Locate close_box_yaw逼近：约束矩形+沿长边逼近（box_yaw优化版，隐含yaw估计）",
-    "approach_limit_m": 0.08,
-    "_comment_approach_limit_m": "close_box_yaw逼近停止距离(米)，从物体中心沿长边偏移=width/2+limit",
-    "close_rect_multiplier": 2.0,
+    "approach_limit_m": 0.0,
+    "_comment_approach_limit_m": "close_box_yaw：额外外留(米)。最终距中心=width/2+limit-inset；limit越大越靠外",
+    "grasp_along_inset_m": 0.03,
+    "_comment_grasp_along_inset_m": "close_box_yaw：越过短边再深入(米)。TCP在爪根，夹不住就加大，如 0.04~0.06；过大可能顶盒",
+    "close_rect_multiplier": 3,
     "_comment_close_rect_multiplier": "close_box_yaw约束矩形边长倍率"
   },
-
   "aruco_yaw": {
     "_comment": "物体顶面贴 ArUco 时优先用码的朝向覆盖 minAreaRect yaw（需 --use-box-yaw）",
     "enabled": true,
@@ -94,7 +102,6 @@
     "require_in_box": true,
     "_comment_require_in_box": "true=只接受落在 VLM 检测框内的码，避免桌面其它 ArUco 干扰"
   },
-
   "flags": {
     "_comment": "流程开关；也可用 CLI 覆盖。preview/mock 仅为调试，真机抓取请保持 false/null",
     "skip_home": false,
@@ -112,7 +119,6 @@
     "mock_xyz_base": null,
     "_comment_mock_xyz_base": "跳过相机，直接用 base 目标，如 [0.54,-0.31,-0.35]；多目标用分号分隔；null=走真视觉"
   },
-
   "loop": {
     "_comment": "连续识别抓取；CLI --loop 可打开。once 默认仍只抓一次（面积最大）",
     "enabled": false,
@@ -128,13 +134,23 @@
     "max_grasps": null,
     "_comment_max_grasps": "最多抓几个后退出；null=不限制"
   },
-
   "vision": {
     "_comment": "视觉；yolo / locate 两节按管线各取其一",
     "kinect_serial": "000030413612",
     "_comment_kinect_serial": "Azure Kinect 序列号；若 ROS 驱动占用 USB，需先停驱动再抓取脚本",
     "settle_frames": 12,
     "_comment_settle_frames": "取流稳定帧数；YOLO 每帧检测，Locate 通常只 VLM 一次后复用框刷深度",
+    "roi": {
+      "enabled": true,
+      "x1": 363.0,
+      "y1": 219.0,
+      "x2": 750.0,
+      "y2": 622.0,
+      "image_width": 1280,
+      "image_height": 720,
+      "require_center_inside": true,
+      "_comment": "像素 ROI；enabled=true 时只抓框中心落在矩形内的目标。用 bash tool/draw_grasp_roi.sh 划定并保存"
+    },
     "yolo": {
       "_comment": "仅 bash tool/yolo_grasp.sh 使用",
       "model": "/home/bbncf305/models/yolo/yolov8s.pt",

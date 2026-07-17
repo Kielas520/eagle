@@ -60,7 +60,7 @@ def execute_one_grasp(
         build_y_then_x_waypoints,
         stitch_right_movej,
     )
-    from grasp_params import movep_duration
+    from grasp_params import close_opening_pct, movep_duration
     from grasp_targets import format_limit_errors
 
     title_movej = titles["movej"]
@@ -70,13 +70,25 @@ def execute_one_grasp(
     title_claw = titles["claw"]
     title_claw_resp = titles["claw_resp"]
 
+    close_pct = close_opening_pct(args, width_m if float(width_m) > 1e-6 else None)
+    if bool(getattr(args, "close_from_short_side", False)) and float(width_m) > 1e-6:
+        gap_m = float(width_m) * float(getattr(args, "close_short_ratio", 0.7))
+        print(
+            f"[claw] 闭合按短边: W={float(width_m)*100:.1f}cm × "
+            f"{float(getattr(args, 'close_short_ratio', 0.7)):.2f} = {gap_m*100:.1f}cm "
+            f"→ opening={close_pct:.1f}% "
+            f"(max_open={float(getattr(args, 'claw_max_open_m', 0.08))*100:.0f}cm)"
+        )
+    else:
+        print(f"[claw] 闭合用固定 close_pct={close_pct:.1f}%")
+
     claw_open = {
         "right_opening": float(args.open_pct),
         "right_speed": float(args.claw_speed),
         "right_force": float(args.claw_force),
     }
     claw_close = {
-        "right_opening": float(args.close_pct),
+        "right_opening": float(close_pct),
         "right_speed": float(args.claw_speed),
         "right_force": float(args.claw_force),
     }
@@ -206,7 +218,8 @@ def execute_one_grasp(
             length_m=float(length_m),
             width_m=float(width_m),
             rect_multiplier=float(getattr(args, "close_rect_multiplier", 2.0)),
-            approach_limit_m=float(getattr(args, "approach_limit_m", 0.05)),
+            approach_limit_m=float(getattr(args, "approach_limit_m", 0.0)),
+            grasp_along_inset_m=float(getattr(args, "grasp_along_inset_m", 0.03)),
             long_standoff_m=float(getattr(args, "x_standoff_m", 0.0)),
             y_eps=float(args.approach_y_eps),
             enabled=bool(args.y_first),
