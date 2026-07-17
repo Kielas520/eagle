@@ -9,6 +9,9 @@
 修改下方 ===== 用户配置 ===== 区域的参数即可。
 """
 
+import os
+from pathlib import Path
+
 # =============================================================================
 # 用户配置 — 修改这里的参数，保存后直接 python tool/detect_by_text.py 启动
 # =============================================================================
@@ -22,7 +25,7 @@ TEXT = "person"
 MODE = "phrase"
 
 # LocateAnything 模型目录
-MODEL_PATH = "/home/qingyan/eagle_models/LocateAnything-3B"
+MODEL_PATH = os.environ.get("LA_MODEL_PATH", str(Path.home() / "eagle" / "eagle_models" / "LocateAnything-3B"))
 
 # 输入图片路径
 IMAGE = "/home/qingyan/eagle_models/LocateAnything-3B/assets/dense_object_detection.png"
@@ -42,6 +45,7 @@ VERBOSE_MODEL = False
 
 import json
 import sys
+import os
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]

@@ -7,70 +7,47 @@
     python run/detect_kinect_live_3d.py
 
 ROS2 + RViz（Ubuntu 22.04 + Humble，base_Link 手眼 TF）：
-    # 终端 1：RViz + 手眼 TF（见 Embodied/document/BRINGUP.md §4.6）
-    source ~/eagle/ros_ws/setup_eagle_ros.sh
-    ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
-
-    # 终端 2：感知节点
-    conda activate locateanything
-    source ~/eagle/ros_ws/setup_eagle_ros.sh
-    cd ~/eagle/Embodied
     python run/detect_kinect_live_3d.py --ros
 
-    # 终端 3（可选）：bash tool/mirror_real_to_sim.sh --mode joints
-
 输出坐标为相机光学系（米）：+X 右、+Y 下、+Z 前（camera_color_optical_frame）。
-RViz Fixed Frame = base_Link；详见 Embodied/document/ROS_DEPLOY.md
 """
 
+import os
+from pathlib import Path
+
 # =============================================================================
-# 用户配置 — 修改这里的参数，保存后直接 python run/detect_kinect_live_3d.py 启动
+# 用户配置 — 共享配置来自 detect_kinect_live，仅在此覆盖/新增 3D 特有参数
 # =============================================================================
 
-# 检测目标文字（自然语言描述，支持中文）
+# 检测目标文字（覆盖 2D 默认值）
 TEXT = "mouse"
-
-# 检测模式：
-#   "phrase"   — 多目标，Locate all instances
-#   "single"   — 单目标，Locate a single instance
-#   "category" — 类别名列表，TEXT 用逗号分隔，如 "cup,bottle"
 MODE = "phrase"
 
-# LocateAnything 模型目录（VLM_BACKEND=local 时使用）
-MODEL_PATH = "/home/qingyan/eagle_models/LocateAnything-3B"
+# LocateAnything 模型路径（覆盖 2D 默认值）
+MODEL_PATH = os.environ.get("LA_MODEL_PATH", str(Path.home() / "eagle" / "eagle_models" / "LocateAnything-3B"))
 
-# VLM 推理后端："local" 本机 GPU | "remote" HTTP 服务（H100 等）
+# VLM 推理后端
 VLM_BACKEND = "local"
-
-# 远程服务地址（VLM_BACKEND=remote 时生效）
 VLM_SERVER_URL = "http://127.0.0.1:8765"
 VLM_API_KEY = "95e4061b9f576f0b32238bb94bc06bfa"
 VLM_TIMEOUT = 120.0
 
-# Kinect 相机序列号（-1 表示不按序列号匹配，直接用 DEVICE_ID）
+# Kinect
 KINECT_SERIAL = "000030413612"
-
-# Kinect 设备索引；-1 表示按 KINECT_SERIAL 自动查找
 DEVICE_ID = -1
-
-# Kinect 彩色流帧率，可选 5 / 15 / 30
 CAMERA_FPS = 30
 
-# True = 启动时 VLM 推理 1 次，之后只靠追踪器；按 i 可手动重新识别
+# VLM 推理策略
 INFER_ONCE = True
-
-# 每 N 帧跑一次 VLM（INFER_ONCE=False 时生效）
 INFER_EVERY = 5
-
-# VLM 推理前缩放比例
 INFER_SCALE = 0.6
 
 # 中间帧追踪器：none | csrt | ostrack
 TRACKER = "ostrack"
 
-# OSTrack 配置（TRACKER="ostrack" 时生效）
+# OSTrack
 OSTRACK_PATH = "~/OSTrack"
-OSTRACK_CHECKPOINT = "/home/qingyan/OSTrack/output/checkpoints/train/ostrack/damo/cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin"
+OSTRACK_CHECKPOINT = os.environ.get("OSTRACK_CHECKPOINT", str(Path.home() / "OSTrack" / "output" / "checkpoints" / "train" / "ostrack" / "damo" / "cv_vitb_video-single-object-tracking_ostrack" / "pytorch_model.bin"))
 OSTRACK_CONFIG = "vitb_256_mae_ce_32x4_ep300"
 OSTRACK_DEVICE = "cuda"
 
@@ -80,43 +57,22 @@ KALMAN_PREDICT_MODE = "manual"
 KALMAN_MANUAL_TIME = 0.12
 KALMAN_MAX_JUMP_PX = 120.0
 
-# --- 深度 → 3D（相机系）---
-# 有效深度范围（米）
+# ── 3D 特有：深度 → 相机系 XYZ ──
 DEPTH_MIN = 0.1
 DEPTH_MAX = 5.0
-# bbox ROI 缩放（0.05–1.0，越小越聚焦框中心）
 DEPTH_ROI_SHRINK = 0.4
-# 深度分位数（0–100，越小越取物体前表面）
 DEPTH_PERCENTILE = 10.0
-# XYZ 一阶低通平滑（0–1，越小越平滑）
 XYZ_SMOOTH_ALPHA = 0.3
-# True = 打印深度调试信息
 DEBUG_DEPTH = False
-# 控制台打印 XYZ 的最小间隔（秒）
 XYZ_PRINT_INTERVAL = 1.0
 
-# 是否在检测框中心画十字/圆点
 SHOW_CENTER_POINT = True
-
-# 预览窗口标题
 WINDOW_TITLE = "LocateAnything + Kinect 3D"
-
-# 预览窗口最大宽度（像素）
 DISPLAY_WIDTH = 640
-
-# 叠加文字字号
 FONT_SIZE = 18
-
-# 录制带框 MP4；None 表示不录制
 RECORD_PATH = None
-
-# 最长运行秒数；0 表示一直运行直到按 q 退出
 MAX_SECONDS = 0
-
-# True = 无窗口；False = tkinter 预览
 NO_DISPLAY = False
-
-# True = 打印模型内部耗时统计
 VERBOSE_MODEL = False
 
 # =============================================================================
@@ -308,7 +264,7 @@ def main() -> int:
             print(
                 "Error: --ros 需要 ROS2 Humble 环境。\n"
                 "  source /opt/ros/humble/setup.bash\n"
-                "  source ~/eagle/ros_ws/install/setup.bash",
+                "  source /opt/ros/humble/setup.bash",
                 file=sys.stderr,
             )
             return 1

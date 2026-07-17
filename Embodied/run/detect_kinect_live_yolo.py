@@ -11,6 +11,9 @@
 首次使用短名权重（如 yolov8n.pt）时，Ultralytics 会自动从 GitHub 下载。
 """
 
+import os
+from pathlib import Path
+
 # =============================================================================
 # 用户配置 — 修改这里的参数，保存后直接 python run/detect_kinect_live_yolo.py 启动
 # =============================================================================
@@ -45,7 +48,7 @@
 # ── YOLO 检测 ───────────────────────────────────────────────────────────────
 
 # YOLO 权重路径（见上方说明）
-YOLO_MODEL = "/home/qingyan/eagle_models/yolo/yolov8s.pt"
+YOLO_MODEL = os.environ.get("YOLO_MODEL", str(Path.home() / "eagle" / "eagle_models" / "yolo" / "yolov8s.pt"))
 
 YOLO_CONF = 0.12
 YOLO_IOU = 0.45
@@ -115,6 +118,7 @@ NO_DISPLAY = False        # True = 无 GUI 后台运行
 # =============================================================================
 
 import sys
+import os
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -138,6 +142,49 @@ from yolo_multitrack import (
     filter_tracks_by_raw,
     format_track_log,
 )
+
+
+def get_default_config() -> dict:
+    """返回 YOLO 2D 默认配置，供 3D 等调用方复用。"""
+    return {
+        "YOLO_MODEL": YOLO_MODEL,
+        "YOLO_CONF": YOLO_CONF,
+        "YOLO_IOU": YOLO_IOU,
+        "YOLO_DEVICE": YOLO_DEVICE,
+        "YOLO_IMGSZ": YOLO_IMGSZ,
+        "TARGET_CLASSES": TARGET_CLASSES,
+        "DEBUG_DETECT": DEBUG_DETECT,
+        "DEBUG_DETECT_INTERVAL": DEBUG_DETECT_INTERVAL,
+        "TRACKER": TRACKER,
+        "DEEPSORT_MAX_AGE": DEEPSORT_MAX_AGE,
+        "DEEPSORT_N_INIT": DEEPSORT_N_INIT,
+        "DEEPSORT_MAX_IOU": DEEPSORT_MAX_IOU,
+        "BYTETRACK_THRESH": BYTETRACK_THRESH,
+        "BYTETRACK_BUFFER": BYTETRACK_BUFFER,
+        "BYTETRACK_MATCH": BYTETRACK_MATCH,
+        "USE_BUSINESS_ID": USE_BUSINESS_ID,
+        "BUSINESS_MIN_HITS": BUSINESS_MIN_HITS,
+        "BUSINESS_MIN_AREA": BUSINESS_MIN_AREA,
+        "BUSINESS_MAX_TRACKS": BUSINESS_MAX_TRACKS,
+        "BUSINESS_LOST_GRACE": BUSINESS_LOST_GRACE,
+        "REQUIRE_RAW_DETECTION": REQUIRE_RAW_DETECTION,
+        "RAW_MATCH_IOU": RAW_MATCH_IOU,
+        "KALMAN_COAST_ON_EMPTY": KALMAN_COAST_ON_EMPTY,
+        "KINECT_SERIAL": KINECT_SERIAL,
+        "DEVICE_ID": DEVICE_ID,
+        "CAMERA_FPS": CAMERA_FPS,
+        "USE_KALMAN": USE_KALMAN,
+        "KALMAN_PREDICT_MODE": KALMAN_PREDICT_MODE,
+        "KALMAN_MANUAL_TIME": KALMAN_MANUAL_TIME,
+        "KALMAN_MAX_JUMP_PX": KALMAN_MAX_JUMP_PX,
+        "SHOW_CENTER_POINT": SHOW_CENTER_POINT,
+        "WINDOW_TITLE": WINDOW_TITLE,
+        "DISPLAY_WIDTH": DISPLAY_WIDTH,
+        "FONT_SIZE": FONT_SIZE,
+        "RECORD_PATH": RECORD_PATH,
+        "MAX_SECONDS": MAX_SECONDS,
+        "NO_DISPLAY": NO_DISPLAY,
+    }
 
 
 def _parse_classes(text: str) -> list[str]:

@@ -9,6 +9,9 @@
 修改下方 ===== 用户配置 ===== 区域的参数即可。
 """
 
+import os
+from pathlib import Path
+
 # =============================================================================
 # 用户配置 — 修改这里的参数，保存后直接 python run/detect_kinect_live.py 启动
 # =============================================================================
@@ -23,7 +26,7 @@ TEXT = "mouse"
 MODE = "phrase"
 
 # LocateAnything 模型目录（VLM_BACKEND=local 时使用）
-MODEL_PATH = "/home/qingyan/eagle_models/LocateAnything-3B"
+MODEL_PATH = os.environ.get("LA_MODEL_PATH", str(Path.home() / "eagle" / "eagle_models" / "LocateAnything-3B"))
 
 # VLM 推理后端："local" 本机 GPU | "remote" HTTP 服务（H100 等）
 VLM_BACKEND = "local"
@@ -60,7 +63,7 @@ TRACKER = "ostrack"
 
 # OSTrack 配置（TRACKER="ostrack" 时生效）
 OSTRACK_PATH = "~/OSTrack"
-OSTRACK_CHECKPOINT = "/home/qingyan/OSTrack/output/checkpoints/train/ostrack/damo/cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin"
+OSTRACK_CHECKPOINT = os.environ.get("OSTRACK_CHECKPOINT", str(Path.home() / "OSTrack" / "output" / "checkpoints" / "train" / "ostrack" / "damo" / "cv_vitb_video-single-object-tracking_ostrack" / "pytorch_model.bin"))
 OSTRACK_CONFIG = "vitb_256_mae_ce_32x4_ep300"
 OSTRACK_DEVICE = "cuda"
 
@@ -112,6 +115,42 @@ import emb_path  # noqa: F401
 from emb_path import ROOT
 import threading
 import time
+
+
+def get_default_config() -> dict:
+    """返回本模块的默认配置，供 3D 等调用方复用。"""
+    return {
+        "TEXT": TEXT,
+        "MODE": MODE,
+        "MODEL_PATH": MODEL_PATH,
+        "VLM_BACKEND": VLM_BACKEND,
+        "VLM_SERVER_URL": VLM_SERVER_URL,
+        "VLM_API_KEY": VLM_API_KEY,
+        "VLM_TIMEOUT": VLM_TIMEOUT,
+        "KINECT_SERIAL": KINECT_SERIAL,
+        "DEVICE_ID": DEVICE_ID,
+        "CAMERA_FPS": CAMERA_FPS,
+        "INFER_ONCE": INFER_ONCE,
+        "INFER_EVERY": INFER_EVERY,
+        "INFER_SCALE": INFER_SCALE,
+        "TRACKER": TRACKER,
+        "OSTRACK_PATH": OSTRACK_PATH,
+        "OSTRACK_CHECKPOINT": OSTRACK_CHECKPOINT,
+        "OSTRACK_CONFIG": OSTRACK_CONFIG,
+        "OSTRACK_DEVICE": OSTRACK_DEVICE,
+        "USE_KALMAN": USE_KALMAN,
+        "KALMAN_PREDICT_MODE": KALMAN_PREDICT_MODE,
+        "KALMAN_MANUAL_TIME": KALMAN_MANUAL_TIME,
+        "KALMAN_MAX_JUMP_PX": KALMAN_MAX_JUMP_PX,
+        "SHOW_CENTER_POINT": SHOW_CENTER_POINT,
+        "WINDOW_TITLE": WINDOW_TITLE,
+        "DISPLAY_WIDTH": DISPLAY_WIDTH,
+        "FONT_SIZE": FONT_SIZE,
+        "RECORD_PATH": RECORD_PATH,
+        "MAX_SECONDS": MAX_SECONDS,
+        "NO_DISPLAY": NO_DISPLAY,
+        "VERBOSE_MODEL": VERBOSE_MODEL,
+    }
 import tkinter as tk
 
 import cv2

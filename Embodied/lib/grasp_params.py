@@ -1,13 +1,16 @@
-"""加载 tool/grasp_params.json，供 yolo/locate 抓取脚本共用。"""
+"""加载 grasp_params.json，供 yolo/locate 抓取脚本共用。"""
 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 _EMB = Path(__file__).resolve().parents[1]
-DEFAULT_PARAMS = _EMB / "tool" / "grasp_params.json"
+DEFAULT_PARAMS = Path(
+    os.environ.get("GRASP_PARAMS", str(_EMB / "config" / "grasp_params.json"))
+)
 
 
 def load_grasp_params(path: Path | None = None) -> dict[str, Any]:
@@ -141,14 +144,14 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
 
     if pipeline == "yolo":
         y = vision.get("yolo") or {}
-        out["yolo"] = str(y.get("model", "/home/qingyan/eagle_models/yolo/yolov8s.pt"))
+        out["yolo"] = str(y.get("model", os.environ.get("YOLO_MODEL", str(_EMB.parent / "eagle_models" / "yolo" / "yolov8s.pt"))))
         out["class_name"] = str(y.get("class_name", "mouse"))
         out["conf"] = float(y.get("conf", 0.15))
     else:
         loc = vision.get("locate") or {}
         out["text"] = str(loc.get("text", "mouse"))
         out["mode"] = str(loc.get("mode", "phrase"))
-        out["model"] = str(loc.get("model", "/home/qingyan/eagle_models/LocateAnything-3B"))
+        out["model"] = str(loc.get("model", os.environ.get("LA_MODEL_PATH", str(_EMB.parent / "eagle_models" / "LocateAnything-3B"))))
         out["vlm_backend"] = str(loc.get("vlm_backend", "local"))
         out["vlm_server"] = str(loc.get("vlm_server", "http://127.0.0.1:8765"))
         out["vlm_api_key"] = str(loc.get("vlm_api_key", ""))
@@ -162,12 +165,14 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         out["tracker_kind"] = kind
         out["tracker"] = {
             "kind": kind,
-            "ostrack_path": str(tr.get("ostrack_path", "~/OSTrack")),
+            "ostrack_path": str(tr.get("ostrack_path", os.environ.get("OSTRACK_DIR", "~/OSTrack"))),
             "checkpoint": str(
                 tr.get(
                     "checkpoint",
-                    "/home/qingyan/OSTrack/output/checkpoints/train/ostrack/damo/"
-                    "cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin",
+                    os.environ.get(
+                        "OSTRACK_CHECKPOINT",
+                        "",
+                    ),
                 )
                 or ""
             ),

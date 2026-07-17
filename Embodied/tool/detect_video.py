@@ -12,6 +12,9 @@
 修改下方 ===== 用户配置 ===== 区域的参数即可。
 """
 
+import os
+from pathlib import Path
+
 # =============================================================================
 # 用户配置 — 修改这里的参数，保存后直接 python tool/detect_video.py 启动
 # =============================================================================
@@ -26,7 +29,7 @@ TEXT = "package"
 MODE = "phrase"
 
 # LocateAnything 模型目录
-MODEL_PATH = "/home/qingyan/eagle_models/LocateAnything-3B"
+MODEL_PATH = os.environ.get("LA_MODEL_PATH", str(Path.home() / "eagle" / "eagle_models" / "LocateAnything-3B"))
 
 # 输入 MP4 路径（相对路径基于 Embodied/ 根目录）
 VIDEO = "examples/package.mp4"
@@ -63,6 +66,7 @@ import json
 import shutil
 import subprocess
 import sys
+import os
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]

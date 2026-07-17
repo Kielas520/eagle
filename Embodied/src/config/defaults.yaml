@@ -1,0 +1,27 @@
+# Embodied 全局默认配置
+# 环境变量覆盖: EMBODIED_ 前缀，嵌套用 __，如 EMBODIED_CAMERA__SERIAL
+
+camera:
+  serial: "000030413612"
+  fps: 30
+
+robot:
+  ip: "10.192.1.2"
+  port: 5000
+  accid: "DACH_TRON2A_130"
+  arm: "right"
+  timeout: 5.0
+
+grasp:
+  params_json: "config/grasp_params.json"      # 抓取参数 JSON（相对 Embodied/）
+  home_json: "config/home.json"                 # home/drop/via 关节
+
+detect:
+  tracker: "ostrack"               # none | csrt | ostrack | bytetrack
+  use_kalman: true
+  kalman_manual_time: 0.12
+  display_width: 640
+
+calibration:
+  data_dir: "calib_data/handeye"
+  auto_latest: true                # 自动取最新 calibration.json

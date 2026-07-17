@@ -44,7 +44,7 @@ class EagleRosPublisher:
     ) -> None:
         if not ROS_AVAILABLE:
             raise RuntimeError(
-                "ROS2 依赖未安装。请先 source /opt/ros/humble/setup.bash 并编译 ros_ws。"
+                "ROS2 依赖未安装。请先 source /opt/ros/humble/setup.bash 并安装 ROS2 依赖。"
             )
 
         if not rclpy.ok():

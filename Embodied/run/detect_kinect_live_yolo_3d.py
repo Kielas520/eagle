@@ -10,12 +10,12 @@
 
 ROS2 + RViz（Ubuntu 22.04 + Humble，base_Link 手眼 TF）：
     # 终端 1：RViz + 手眼 TF（自动加载最新 calibration JSON）
-    source ~/eagle/ros_ws/setup_eagle_ros.sh
+    source /opt/ros/humble/setup.bash
     ros2 launch eagle_bringup kinect_live_3d_viz.launch.py
 
     # 终端 2：感知节点（发布 /eagle/object_pose 等）
     conda activate locateanything
-    source ~/eagle/ros_ws/setup_eagle_ros.sh
+    source /opt/ros/humble/setup.bash
     cd ~/eagle/Embodied
     python run/detect_kinect_live_yolo_3d.py --ros
 
@@ -27,6 +27,9 @@ ROS2 + RViz（Ubuntu 22.04 + Humble，base_Link 手眼 TF）：
 输出坐标为相机光学系（米）：+X 右、+Y 下、+Z 前（camera_color_optical_frame）。
 RViz Fixed Frame = base_Link；物体 Marker 与相机视锥经手眼 TF 显示在机器人基座系。
 """
+
+import os
+from pathlib import Path
 
 # =============================================================================
 # 用户配置 — 修改这里的参数，保存后直接 python run/detect_kinect_live_yolo_3d.py 启动
@@ -54,7 +57,7 @@ RViz Fixed Frame = base_Link；物体 Marker 与相机视锥经手眼 TF 显示�
 # ── YOLO 检测 ───────────────────────────────────────────────────────────────
 
 # YOLO 权重路径（见上方说明）；小物体漏检可换 yolov8s.pt
-YOLO_MODEL = "/home/qingyan/eagle_models/yolo/yolov8s.pt"
+YOLO_MODEL = os.environ.get("YOLO_MODEL", str(Path.home() / "eagle" / "eagle_models" / "yolo" / "yolov8s.pt"))
 
 # 检测置信度阈值；越高误检越少、漏检越多。鼠标等小目标建议 0.10–0.20
 YOLO_CONF = 0.10
@@ -186,6 +189,7 @@ NO_DISPLAY = False
 
 import argparse
 import sys
+import os
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]

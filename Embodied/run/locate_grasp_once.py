@@ -17,6 +17,7 @@ import json
 import sys
 import time
 import uuid
+import os
 from pathlib import Path
 
 import numpy as np
@@ -32,9 +33,9 @@ except ImportError:
     raise
 
 # ── 默认配置（可用 CLI 覆盖）──────────────────────────────────────────────
-DEFAULT_HOME_JSON = _EMB / "tool" / "locate_grasp_home.json"
-DEFAULT_MODEL = "/home/qingyan/eagle_models/LocateAnything-3B"
-DEFAULT_HANDEYE_GLOB = str(_EMB / "calibration" / "handeye" / "**" / "*_calibration.json")
+DEFAULT_HOME_JSON = _EMB / "config" / "home.json"
+DEFAULT_MODEL = os.environ.get("LA_MODEL_PATH", str(Path.home() / "eagle" / "eagle_models" / "LocateAnything-3B"))
+DEFAULT_HANDEYE_GLOB = str(_EMB / "calib_data" / "handeye" / "**" / "*_calibration.json")
 
 WS_RIGHT = ((0.250, 0.732), (-0.900, 0.213), (-0.673, 0.5))
 WS_LEFT = ((0.250, 0.732), (-0.213, 0.900), (-0.673, 0.5))
