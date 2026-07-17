@@ -4,7 +4,7 @@
 camera:
   serial: "000030413612"         # Kinect 序列号
   marker_id: 0                   # ArUco 标记 ID
-  marker_size: 0.064             # 标记边长（米）
+  marker_size: 0.1             # 标记边长（米）
   dictionary: "DICT_4X4_1000"    # ArUco 字典
 
 robot:

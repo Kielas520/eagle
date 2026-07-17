@@ -73,6 +73,7 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "home_json": resolve_home_json(cfg, pipeline),
         "kinect_serial": str(vision.get("kinect_serial", "000030413612")),
         "settle_frames": int(vision.get("settle_frames", 12)),
+        "vision_roi": dict(vision.get("roi") or {}),
         "time_movej_to_home": float(times.get("movej_to_home", 5.0)),
         "time_movep_y_align": float(times.get("movep_y_align", 5.0)),
         "time_movep_grasp": float(times.get("movep_grasp", 5.0)),
@@ -94,6 +95,11 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "time_movej_home_after_drop": float(times.get("movej_home_after_drop", 5.0)),
         "open_pct": float(claw.get("open_pct", 80.0)),
         "close_pct": float(claw.get("close_pct", 0.0)),
+        "claw_max_open_m": float(claw.get("max_open_m", 0.08)),
+        "close_from_short_side": bool(claw.get("close_from_short_side", False)),
+        "close_short_ratio": float(claw.get("close_short_ratio", 0.7)),
+        "close_pct_min": float(claw.get("close_pct_min", 5.0)),
+        "close_pct_max": float(claw.get("close_pct_max", 95.0)),
         "claw_speed": float(claw.get("speed", 50.0)),
         "claw_force": float(claw.get("force", 50.0)),
         "hold_after_grasp": float(claw.get("hold_after_grasp_sec", 1.0)),
@@ -103,6 +109,16 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "movep_reach_eps_m": float(approach.get("movep_reach_eps_m", 0.035)),
         "movep_quat_eps_deg": float(approach.get("movep_quat_eps_deg", 12.0)),
         "use_box_yaw": bool(approach.get("use_box_yaw", False)),
+        "use_close_box_yaw": bool(approach.get("use_close_box_yaw", False)),
+        "approach_limit_m": float(approach.get("approach_limit_m", 0.0)),
+        "grasp_along_inset_ratio": float(approach.get("grasp_along_inset_ratio", 0.25)),
+        "grasp_along_inset_m": (
+            None
+            if approach.get("grasp_along_inset_m") is None
+            or approach.get("grasp_along_inset_m") == ""
+            else float(approach.get("grasp_along_inset_m"))
+        ),
+        "close_rect_multiplier": float(approach.get("close_rect_multiplier", 2.0)),
         "grasp_offset_base": offset_s,
         "right_z_min": (
             None
@@ -211,7 +227,35 @@ def movep_duration(args: Any, label: str) -> float:
         or "keep X" in label
         or "Lateral-align" in label
         or "keep approach" in label
+        or "Y-to-rect" in label
+        or "Y-align on rect" in label
         or "pre-approach" in label
     ):
         return float(getattr(args, "time_movep_y_align", getattr(args, "movep_time", 5.0)))
     return float(getattr(args, "time_movep_grasp", getattr(args, "movep_time", 5.0)))
+
+
+def close_opening_pct(args: Any, width_m: float | None = None) -> float:
+    """闭合开口度(0–100)。
+
+    close_from_short_side 且有短边宽：opening% = (width×ratio / max_open_m)×100，再钳位。
+    否则用固定 close_pct。
+    """
+    fallback = float(getattr(args, "close_pct", 50.0))
+    use_w = bool(getattr(args, "close_from_short_side", False))
+    w = float(width_m) if width_m is not None else 0.0
+    if not use_w or w <= 1e-6:
+        return max(0.0, min(100.0, fallback))
+
+    max_open = float(getattr(args, "claw_max_open_m", 0.08))
+    if max_open <= 1e-6:
+        return max(0.0, min(100.0, fallback))
+    ratio = float(getattr(args, "close_short_ratio", 0.7))
+    gap_m = w * ratio
+    pct = (gap_m / max_open) * 100.0
+    lo = float(getattr(args, "close_pct_min", 5.0))
+    hi = float(getattr(args, "close_pct_max", 95.0))
+    if lo > hi:
+        lo, hi = hi, lo
+    pct = max(lo, min(hi, pct))
+    return float(pct)
