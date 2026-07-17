@@ -28,8 +28,11 @@ def solve(robot_poses: list[np.ndarray], marker_poses: list[np.ndarray]) -> Cali
     R_tc_list, t_tc_list = [], []
 
     for R_tcp, R_marker in zip(robot_poses, marker_poses):
-        R_gb_list.append(R_tcp[:3, :3].copy())
-        t_gb_list.append(R_tcp[:3, 3].copy())
+        # cv2.calibrateHandEye 实际需要 inv(T_base_tcp) 作为 R_gripper2base
+        # 对标 ROS2 handeye_calibration 中 PoseMatrix(pose, inv=True, mode=eye_to_hand)
+        T_inv = np.linalg.inv(R_tcp)
+        R_gb_list.append(T_inv[:3, :3].copy())
+        t_gb_list.append(T_inv[:3, 3].copy())
         R_tc_list.append(R_marker[:3, :3].copy())
         t_tc_list.append(R_marker[:3, 3].copy())
 
