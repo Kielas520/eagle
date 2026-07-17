@@ -11,9 +11,10 @@ import cv2
 import numpy as np
 
 # 复用 Embodied 的 pyk4a 封装
-_EMB = Path(__file__).resolve().parents[4] / "Embodied"
+_EMB = Path(__file__).resolve().parents[3] / "Embodied"
 sys.path.insert(0, str(_EMB / "lib"))
-from kinect_utils import open_kinect  # noqa: E402
+from camera.kinect import open_kinect  # noqa: E402
+from pyk4a import CalibrationType  # noqa: E402
 
 DICT_MAP: dict[str, int] = {
     "DICT_4X4_50": cv2.aruco.DICT_4X4_50,
@@ -29,7 +30,7 @@ class CameraIntrinsics:
 
     def __init__(self, k4a) -> None:
         calib = k4a.calibration
-        color = calib.get_camera_matrix(calib.color)
+        color = calib.get_camera_matrix(CalibrationType.COLOR)
         self.fx: float = float(color[0, 0])
         self.fy: float = float(color[1, 1])
         self.cx: float = float(color[0, 2])
@@ -56,6 +57,11 @@ class KinectArucoCamera:
         self._detector = None
         self._intrinsics = None
         self._last_vis: np.ndarray | None = None
+        self._last_corners: list | None = None
+        self._last_ids: np.ndarray | None = None
+        self._target_corner: np.ndarray | None = None
+        self._show_window: bool = False
+        self._win_name: str = "ArUco Calibration"
 
     # ── CameraProtocol ──────────────────────────────────────────────
 
@@ -94,12 +100,17 @@ class KinectArucoCamera:
 
     def _detect(self, bgr: np.ndarray) -> dict | None:
         corners, ids, _rej = self._detector.detectMarkers(bgr)
+        self._last_corners = corners
+        self._last_ids = ids
+        self._target_corner = None
+
         if ids is None or len(ids) == 0:
             return None
 
         c, detected_id, area = self._select_largest(corners, ids)
         if c is None:
             return None
+        self._target_corner = c
 
         half = self.marker_size * 0.5
         obj_pts = np.array(
@@ -139,9 +150,18 @@ class KinectArucoCamera:
 
     def _draw_overlay(self, bgr: np.ndarray, result: dict | None) -> np.ndarray:
         vis = bgr.copy()
+        # 绘制所有检测到的 marker（与 tron_aruco_pose_node 一致）
+        if self._last_corners is not None and self._last_ids is not None and len(self._last_ids) > 0:
+            cv2.aruco.drawDetectedMarkers(vis, self._last_corners, self._last_ids)
+
         if result is None:
             cv2.putText(vis, "No marker", (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
             return vis
+
+        # 高亮目标 marker（红色边框）
+        if self._target_corner is not None:
+            cv2.polylines(vis, [self._target_corner.astype(np.int32)], True, (0, 0, 255), 2)
+
         T = result["T_cam_marker"]
         rvec, _ = cv2.Rodrigues(T[:3, :3])
         tvec = T[:3, 3].reshape(3, 1)
@@ -150,3 +170,25 @@ class KinectArucoCamera:
         cv2.putText(vis, f"ID:{result['detected_id']} Area:{int(result['area'])}",
                     (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
         return vis
+
+    # ── cv2 可视化窗口 ───────────────────────────────────────────
+
+    def enable_window(self, name: str = "ArUco Calibration") -> None:
+        """开启 cv2 可视化窗口。"""
+        cv2.namedWindow(name, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(name, 960, 540)
+        self._win_name = name
+        self._show_window = True
+
+    def show(self) -> None:
+        """刷新 cv2 窗口（每帧调用）。"""
+        if not self._show_window or self._last_vis is None:
+            return
+        cv2.imshow(self._win_name, self._last_vis)
+        cv2.waitKey(1)
+
+    def close_window(self) -> None:
+        """关闭 cv2 窗口。"""
+        if self._show_window:
+            cv2.destroyWindow(self._win_name)
+            self._show_window = False

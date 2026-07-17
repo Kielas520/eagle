@@ -177,6 +177,7 @@ class Collector:
             try:
                 while self.state.running:
                     live.update(self._render())
+                    self.camera.show()
 
                     if select.select([sys.stdin], [], [], 0.05)[0]:
                         key = sys.stdin.readline().strip()

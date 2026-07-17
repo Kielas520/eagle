@@ -6,7 +6,7 @@ TRON2 + Azure Kinect 手眼标定（独立，零 ROS 依赖）。
 
 ```bash
 conda activate locateanything
-python -m src.main --marker-size 0.064 --arm right
+python -m src.main --marker-size 0.1 --arm right
 ```
 
 ## 结构

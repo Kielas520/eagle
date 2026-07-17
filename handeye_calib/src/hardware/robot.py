@@ -41,10 +41,7 @@ class Tron2Robot:
         self.fetch_tcp()  # 调一次确认连通
 
     def fetch_tcp(self) -> dict | None:
-        try:
-            data = _ws_request(self.ip, self.port, self.accid, "request_get_move_pose", self.timeout)
-        except Exception:
-            return None
+        data = _ws_request(self.ip, self.port, self.accid, "request_get_move_pose", self.timeout)
 
         pos = [float(data[f"{self.arm}_position"][i]) for i in range(3)]
         quat_w = data[f"{self.arm}_quat"]
@@ -84,7 +81,7 @@ def _ws_request(ip: str, port: int, accid: str, title: str, timeout: float, data
             return payload
     finally:
         ws.close()
-    raise TimeoutError(f"no {expect} received")
+    raise TimeoutError(f"连接 {url} 超时 ({timeout}s): 未收到 {expect}")
 
 
 def _matrix_from_wxyz(position: list[float], quat_wxyz: list[float]) -> np.ndarray:

@@ -96,6 +96,7 @@ def main() -> int:
     logger.info("连接相机 ...")
     try:
         camera.connect()
+        camera.enable_window("ArUco Calibration")
         logger.info("相机已连接")
     except Exception as e:
         logger.error(f"相机连接失败: {e}")
@@ -117,12 +118,14 @@ def main() -> int:
     if not samples:
         logger.info("取消（无采样数据）")
         camera.disconnect()
+        camera.close_window()
         return 0
 
     # ── 求解 ──
     if not collector.state.solved:
         logger.info("取消（未求解）")
         camera.disconnect()
+        camera.close_window()
         return 0
 
     logger.info(f"求解中 ({len(samples)} 组采样) ...")
@@ -134,6 +137,7 @@ def main() -> int:
     except Exception as e:
         logger.error(f"求解失败: {e}")
         camera.disconnect()
+        camera.close_window()
         return 1
 
     # ── 输出 ──
@@ -154,6 +158,7 @@ def main() -> int:
         return 1
 
     camera.disconnect()
+    camera.close_window()
     return 0
 
 
