@@ -267,24 +267,6 @@ def execute_one_grasp(
         f"{[(lb, 'yaw' if uy else 'home') for lb, _, uy in tagged]}"
     )
 
-    # 用「转爪点 → 目标」实际方向重算 yaw quat，与路点内 long_dir 翻向一致
-    if (use_box_yaw or use_close_box_yaw) and grasp_q_final is not None:
-        from lib.grasp.approach import grasp_quat_for_approach_dir
-
-        rot_xyz = next((xyz for lb, xyz, _ in tagged if "rotate" in lb), None)
-        if rot_xyz is not None:
-            dx = float(target_xyz[0]) - float(rot_xyz[0])
-            dy = float(target_xyz[1]) - float(rot_xyz[1])
-            if math.hypot(dx, dy) > 1e-4:
-                q_aligned = grasp_quat_for_approach_dir(grasp_q, [dx, dy])
-                dang = _quat_ang_err_deg(grasp_q_final, q_aligned)
-                if dang > 1.0:
-                    print(
-                        f"[yaw] 按交点→目标方向重算 quat "
-                        f"(与估计 long 差 {dang:.1f}°，多为 180° 翻向)"
-                    )
-                grasp_q_final = q_aligned
-
     # 统一按「转爪点→中心」方向重写最终 grasp 点，保证 inset 一定生效
     if (
         use_box_yaw
@@ -343,6 +325,24 @@ def execute_one_grasp(
                     f"[approach] inset 追加 grasp: inset={inset_m*100:.1f}cm "
                     f"stop={stop_dist*100:.1f}cm final={[round(x,3) for x in new_final]}"
                 )
+
+    # 用「转爪点 → 目标」实际方向重算 yaw quat，与路点内 long_dir 翻向一致
+    if (use_box_yaw or use_close_box_yaw) and grasp_q_final is not None:
+        from lib.grasp.approach import grasp_quat_for_approach_dir
+
+        rot_xyz = next((xyz for lb, xyz, _ in tagged if "rotate" in lb), None)
+        if rot_xyz is not None:
+            dx = float(target_xyz[0]) - float(rot_xyz[0])
+            dy = float(target_xyz[1]) - float(rot_xyz[1])
+            if math.hypot(dx, dy) > 1e-4:
+                q_aligned = grasp_quat_for_approach_dir(grasp_q, [dx, dy])
+                dang = _quat_ang_err_deg(grasp_q_final, q_aligned)
+                if dang > 1.0:
+                    print(
+                        f"[yaw] 按交点→目标方向重算 quat "
+                        f"(与估计 long 差 {dang:.1f}°，多为 180° 翻向)"
+                    )
+                grasp_q_final = q_aligned
 
     if bool(args.y_first) and (use_box_yaw or use_close_box_yaw) and len(tagged) < 2:
         print("[skip] box-yaw / close-box-yaw 路点过少，为安全跳过本目标、不动作")

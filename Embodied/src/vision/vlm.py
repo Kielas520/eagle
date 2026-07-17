@@ -14,6 +14,19 @@ import os
 import re
 from typing import Optional, Sequence, Union
 
+# huggingface_hub >= 0.36 validates repo_id in try_to_load_from_cache, which
+# rejects local absolute paths. Monkey-patch validate_repo_id to accept them
+# before transformers triggers the import.
+import huggingface_hub.utils._validators as _hf_validators
+_orig_validate_repo_id = _hf_validators.validate_repo_id
+
+def _patched_validate_repo_id(repo_id: str) -> None:
+    if isinstance(repo_id, str) and repo_id.startswith("/") and os.path.isdir(repo_id):
+        return
+    return _orig_validate_repo_id(repo_id)
+
+_hf_validators.validate_repo_id = _patched_validate_repo_id
+
 import torch
 from PIL import Image
 from transformers import AutoConfig, AutoModel, AutoTokenizer, AutoProcessor
@@ -52,20 +65,31 @@ class LocateAnythingWorker:
             )
             return
 
-        self.tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
-        self.processor = AutoProcessor.from_pretrained(model_path, trust_remote_code=True)
-        # Non-Hopper GPUs lack magi. Top-level config.json uses magi; if text_config
-        # inherits it, decoder layers fall back to flash_attention_2 while
-        # Qwen2Model.forward only supports magi/sdpa MTP masks — pin sdpa on both.
-        config = AutoConfig.from_pretrained(model_path, trust_remote_code=True)
-        config._attn_implementation = attn_implementation
-        config.text_config._attn_implementation = attn_implementation
-        self.model = AutoModel.from_pretrained(
-            model_path,
-            config=config,
-            torch_dtype=dtype,
-            trust_remote_code=True,
-        ).to(device).eval()
+        # huggingface_hub >= 0.36 validates repo_id even for local paths — set
+        # HF_HUB_OFFLINE so cached_file / try_to_load_from_cache skip the check.
+        _prev_offline = os.environ.get("HF_HUB_OFFLINE")
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        try:
+            self.tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True, local_files_only=True)
+            self.processor = AutoProcessor.from_pretrained(model_path, trust_remote_code=True, local_files_only=True)
+            # Non-Hopper GPUs lack magi. Top-level config.json uses magi; if text_config
+            # inherits it, decoder layers fall back to flash_attention_2 while
+            # Qwen2Model.forward only supports magi/sdpa MTP masks — pin sdpa on both.
+            config = AutoConfig.from_pretrained(model_path, trust_remote_code=True, local_files_only=True)
+            config._attn_implementation = attn_implementation
+            config.text_config._attn_implementation = attn_implementation
+            self.model = AutoModel.from_pretrained(
+                model_path,
+                config=config,
+                torch_dtype=dtype,
+                trust_remote_code=True,
+                local_files_only=True,
+            ).to(device).eval()
+        finally:
+            if _prev_offline is None:
+                del os.environ["HF_HUB_OFFLINE"]
+            else:
+                os.environ["HF_HUB_OFFLINE"] = _prev_offline
         self._ensure_sdpa_runtime(self.model)
 
     @staticmethod

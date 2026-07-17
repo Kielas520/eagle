@@ -13,7 +13,7 @@ DEFAULT_PARAMS = Path(
 )
 
 
-_PROJ = _EMB.parent  # 项目根 eagle/
+_PROJ = _EMB.parent.parent  # $HOME（eagle_models 等与 eagle/ 同级）
 
 def _resolve_path(raw: str) -> Path:
     """相对路径 → 绝对（相对项目根 eagle/），绝对路径不变。"""
