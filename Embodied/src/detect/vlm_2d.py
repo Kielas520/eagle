@@ -13,4 +13,4 @@ for d in (_LIB, _RUN):
     if str(d) not in sys.path:
         sys.path.insert(0, str(d))
 
-from detect_kinect_live import main  # noqa: E402, F401
+from run.detect_kinect_live import main  # noqa: E402, F401

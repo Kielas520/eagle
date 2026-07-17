@@ -19,5 +19,5 @@ echo "  bash scripts/movej.sh --preset 20260714 --arm right --yes    # 真机（
 echo "  bash scripts/movej.sh --arm right --joints '-0.3183,-0.0284,0.0038,-0.7413,0.0128,0.0741,-0.1000' --yes"
 echo ""
 
-exec python "$EAGLE_TOOL/tron_movej_ws.py" \
+exec python "$EAGLE_TOOL/robot/tron_movej_ws.py" \
   --ip "$ROBOT_IP" --accid "$ACCID" "$@"

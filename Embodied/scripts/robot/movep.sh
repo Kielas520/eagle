@@ -20,5 +20,5 @@ echo "  bash scripts/movep.sh --from-json /tmp/tcp_both.json --arm both         
 echo "  bash scripts/movep.sh --from-json /tmp/tcp_right.json --arm right --hold-rest  # 预览单臂"
 echo ""
 
-exec python "$EAGLE_TOOL/tron_movep_ws.py" \
+exec python "$EAGLE_TOOL/robot/tron_movep_ws.py" \
   --ip "$ROBOT_IP" --accid "$ACCID" "$@"

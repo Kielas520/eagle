@@ -11,4 +11,4 @@ for d in (Path(__file__).resolve().parents[2] / "lib", Path(__file__).resolve().
     if str(d) not in sys.path:
         sys.path.insert(0, str(d))
 
-from detect_kinect_live_3d import main  # noqa: E402, F401
+from run.detect_kinect_live_3d import main  # noqa: E402, F401

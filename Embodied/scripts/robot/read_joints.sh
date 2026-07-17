@@ -14,10 +14,10 @@ echo "mode: ${1:-ws} (ws=上层WebSocket推荐, sdk=底层subscribe)"
 
 case "${1:-ws}" in
   ws)
-    exec python "$EAGLE_TOOL/tron_read_joint_state_ws.py" --ip "$ROBOT_IP" --accid "$ACCID" "${@:2}"
+    exec python "$EAGLE_TOOL/robot/tron_read_joint_state_ws.py" --ip "$ROBOT_IP" --accid "$ACCID" "${@:2}"
     ;;
   sdk)
-    exec python "$EAGLE_TOOL/tron_read_joint_state.py" --ip "$ROBOT_IP" "${@:2}"
+    exec python "$EAGLE_TOOL/robot/tron_read_joint_state.py" --ip "$ROBOT_IP" "${@:2}"
     ;;
   *)
     echo "用法: bash scripts/read_joints.sh [ws|sdk] [额外参数...]"

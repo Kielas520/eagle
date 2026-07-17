@@ -137,7 +137,7 @@
     "_comment_settle_frames": "取流稳定帧数；YOLO 每帧检测，Locate 通常只 VLM 一次后复用框刷深度",
     "yolo": {
       "_comment": "仅 bash tool/yolo_grasp.sh 使用",
-      "model": "/home/qingyan/eagle_models/yolo/yolov8s.pt",
+      "model": "eagle_models/yolo/yolov8s.pt",
       "class_name": "mouse",
       "_comment_class_name": "COCO 类名过滤，逗号可写多个；空字符串=全部类",
       "conf": 0.15,
@@ -149,7 +149,7 @@
       "_comment_text": "自然语言查询，支持中文，如 鼠标 / red cup",
       "mode": "phrase",
       "_comment_mode": "phrase=多目标 | single=单目标 | category=类别列表(text 逗号分隔)",
-      "model": "/home/qingyan/eagle_models/LocateAnything-3B",
+      "model": "eagle_models/LocateAnything-3B",
       "vlm_backend": "local",
       "_comment_vlm_backend": "local=本机 GPU | remote=HTTP 服务",
       "vlm_server": "http://127.0.0.1:8765",

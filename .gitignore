@@ -43,8 +43,17 @@ ros_ws/log/
 *_TEMP/
 *_TEMP
 
-# 外部模型目录（本地权重，不提交）
-eagle_models/
+# 模型权重文件（不提交），目录结构和 README 提交
+eagle_models/**/*.pt
+eagle_models/**/*.bin
+eagle_models/**/*.safetensors
+eagle_models/**/*.json
+eagle_models/**/*.txt
+eagle_models/**/*.model
+eagle_models/**/*.py
+eagle_models/**/tokenizer.*
+!eagle_models/**/README.md
+!eagle_models/**/.gitkeep
 
 # VS Code IntelliSense 数据库（大文件，自动生成）
 .vscode/browse.vc.db

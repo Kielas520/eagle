@@ -14,5 +14,5 @@ echo "cwd: $EAGLE_ROOT | env: locateanything | ip=$ROBOT_IP | read-only TCP"
 echo "示例: bash scripts/read_tcp.sh --arm right --save calib_data/handeye/tcp_right.json"
 echo ""
 
-exec python "$EAGLE_TOOL/tron_read_tcp_ws.py" \
+exec python "$EAGLE_TOOL/robot/tron_read_tcp_ws.py" \
   --ip "$ROBOT_IP" --accid "$ACCID" "$@"

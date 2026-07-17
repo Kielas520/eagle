@@ -1,8 +1,4 @@
-"""Azure Kinect 硬件 — 取流 + 深度投影。
-
-合并自 lib/kinect_utils.py + lib/kinect_depth_utils.py。
-"""
-from __future__ import annotations
+"""Azure Kinect helpers for pyk4a."""
 
 import os
 
@@ -10,18 +6,18 @@ _K4A_LIB = "/usr/lib/x86_64-linux-gnu/libk4a1.4"
 if _K4A_LIB not in os.environ.get("LD_LIBRARY_PATH", ""):
     os.environ["LD_LIBRARY_PATH"] = f"{_K4A_LIB}:{os.environ.get('LD_LIBRARY_PATH', '')}"
 
-from pyk4a import CalibrationType, Config, ColorResolution, DepthMode, FPS, PyK4A, connected_device_count
+from pyk4a import Config, ColorResolution, DepthMode, FPS, PyK4A, connected_device_count
 
 DEFAULT_SERIAL = "000030413612"
 
 
-# ── 设备管理 ────────────────────────────────────────────────────────
-
 def find_device_id(expected_serial: str | None) -> int:
     if connected_device_count() == 0:
-        raise RuntimeError("No Azure Kinect device found")
+        raise RuntimeError("No Azure Kinect device found. Check USB 3.0 connection and power.")
+
     if not expected_serial:
         return 0
+
     for device_id in range(connected_device_count()):
         probe = PyK4A(device_id=device_id)
         probe.open()
@@ -30,13 +26,14 @@ def find_device_id(expected_serial: str | None) -> int:
         if serial == expected_serial:
             return device_id
         print(f"  device {device_id}: serial={serial}")
-    raise RuntimeError(f"Serial {expected_serial} not found")
+
+    raise RuntimeError(f"Serial {expected_serial} not found among connected devices")
 
 
 def open_kinect(
     serial: str | None = DEFAULT_SERIAL,
     device_id: int = -1,
-    fps: int = 30,
+    fps: int = 15,
     depth: bool = False,
 ) -> PyK4A:
     idx = device_id if device_id >= 0 else find_device_id(serial)
@@ -52,17 +49,20 @@ def open_kinect(
     return k4a
 
 
-# ── 内参 ────────────────────────────────────────────────────────────
+from __future__ import annotations
 
-def get_intrinsics(k4a: PyK4A) -> tuple[float, float, float, float]:
-    """(fx, fy, cx, cy) — 彩色相机内参。"""
+from pyk4a import CalibrationType, PyK4A
+
+from lib.camera.pose3d import get_robust_3d_centroid
+
+
+def get_color_intrinsics(k4a: PyK4A) -> tuple[float, float, float, float]:
+    """彩色相机内参 (fx, fy, cx, cy)，与 transformed_depth / 彩色图对齐。"""
     k = k4a.calibration.get_camera_matrix(CalibrationType.COLOR)
     return float(k[0, 0]), float(k[1, 1]), float(k[0, 2]), float(k[1, 2])
 
 
-# ── 2D bbox → 相机系 XYZ ────────────────────────────────────────────
-
-def bbox_to_xyz(
+def bbox_to_xyz_camera(
     box: dict,
     depth_mm: object,
     fx: float,
@@ -76,9 +76,7 @@ def bbox_to_xyz(
     depth_percentile: float = 10.0,
     debug: bool = False,
 ) -> tuple[float, float, float] | None:
-    """2D 框 → 相机系 (X,Y,Z) 米。+X 右, +Y 下, +Z 前。"""
-    from object_pose_algorithm import get_robust_3d_centroid
-
+    """2D 框 → 彩色相机系 (X,Y,Z)，单位米。Kinect: +X 右, +Y 下, +Z 前。"""
     if depth_mm is None:
         return None
 
@@ -90,9 +88,19 @@ def bbox_to_xyz(
         return None
 
     return get_robust_3d_centroid(
-        depth_image=depth_mm, encoding="16UC1",
-        cx_box=cx_box, cy_box=cy_box, box_width=box_w, box_height=box_h,
-        depth_min=depth_min, depth_max=depth_max, roi_shrink=roi_shrink,
-        fx=fx, fy=fy, cx_cam=cx, cy_cam=cy,
-        depth_percentile=depth_percentile, debug=debug,
+        depth_image=depth_mm,
+        encoding="16UC1",
+        cx_box=cx_box,
+        cy_box=cy_box,
+        box_width=box_w,
+        box_height=box_h,
+        depth_min=depth_min,
+        depth_max=depth_max,
+        roi_shrink=roi_shrink,
+        fx=fx,
+        fy=fy,
+        cx_cam=cx,
+        cy_cam=cy,
+        depth_percentile=depth_percentile,
+        debug=debug,
     )

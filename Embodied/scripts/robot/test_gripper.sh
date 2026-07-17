@@ -16,5 +16,5 @@ echo "  bash scripts/test_gripper.sh --action close --yes"
 echo "  bash scripts/test_gripper.sh --action cycle --cycles 2 --hold 2 --yes"
 echo ""
 
-exec python "$EAGLE_TOOL/tron_test_gripper_ws.py" \
+exec python "$EAGLE_TOOL/robot/tron_test_gripper_ws.py" \
   --ip "$ROBOT_IP" --accid "$ACCID" "$@"

@@ -151,7 +151,7 @@ def _matrix_from_wxyz(position: list[float], quat_wxyz: list[float]) -> np.ndarr
 
 def matrix_to_wxyz(T: np.ndarray) -> tuple[list[float], list[float]]:
     """4x4 → pos[3], quat[w,x,y,z]。"""
-    from object_pose_algorithm import (  # type: ignore[import-not-found]
+    from lib.camera.pose3d import (  # type: ignore[import-not-found]
         matrix_to_pose as _mtp,
     )
     # 简单实现，不依赖外部

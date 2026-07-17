@@ -16,6 +16,6 @@ for d in (_LIB, _RUN):
 
 def run_grasp() -> int:
     """统一抓取入口（= 原 run/grasp.py）。"""
-    from grasp import main  # noqa: E402
+    from run.grasp.grasp import main  # noqa: E402
 
     return main()
