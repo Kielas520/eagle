@@ -189,6 +189,44 @@ def _make_locate_worker(
     return worker
 
 
+def _create_grasp_tracker(cfg: dict | None):
+    """none | ostrack | csrt；失败返回 None（降级为复用 VLM 框）。"""
+    cfg = cfg or {}
+    kind = str(cfg.get("kind", "none")).strip().lower()
+    if kind in ("", "none", "off", "false", "0"):
+        return None
+    if kind == "csrt":
+        try:
+            from detect_kinect_live import BoxTrackerManager
+
+            print("[vision] tracker=CSRT")
+            return BoxTrackerManager()
+        except Exception as exc:
+            print(f"[warn] CSRT 不可用: {exc}")
+            return None
+    if kind == "ostrack":
+        try:
+            import os
+            from ostrack_tracker_manager import OSTrackTrackerManager
+
+            path = os.path.expanduser(str(cfg.get("ostrack_path", "~/OSTrack")))
+            ckpt = str(cfg.get("checkpoint", "") or "").strip() or None
+            mgr = OSTrackTrackerManager(
+                config=str(cfg.get("config", "vitb_256_mae_ce_32x4_ep300")),
+                checkpoint=ckpt,
+                device=str(cfg.get("device", "cuda")),
+                ostrack_path=path,
+                lazy_load=True,
+            )
+            print(f"[vision] tracker=OSTrack path={path}")
+            return mgr
+        except Exception as exc:
+            print(f"[warn] OSTrack 不可用，降级复用 VLM 框: {exc}")
+            return None
+    print(f"[warn] 未知 tracker={kind!r}，用 none")
+    return None
+
+
 class LocateVisionSession:
     """保持 LocateAnything + Kinect 打开，供 loop 反复扫。"""
 
@@ -204,6 +242,7 @@ class LocateVisionSession:
         vlm_timeout: float,
         infer_scale: float,
         serial: str,
+        tracker_cfg: dict | None = None,
     ):
         from kinect_depth_utils import get_color_intrinsics
         from kinect_utils import open_kinect
@@ -225,9 +264,20 @@ class LocateVisionSession:
         self.last_frame_rgb = None
         self.last_frame_bgr = None
         self.last_boxes: list = []
+        self.tracker = None
+        self.tracker_label = "none"
+        self._tracker_cfg = tracker_cfg or {"kind": "none"}
+        kind = str(self._tracker_cfg.get("kind", "none")).strip().lower()
+        if kind not in ("", "none", "off", "false", "0"):
+            self.tracker = _create_grasp_tracker(self._tracker_cfg)
+            if self.tracker is not None:
+                self.tracker_label = getattr(self.tracker, "label", kind)
 
     def detect_all(self, settle_frames: int) -> list[dict]:
-        """返回 [{cam_xyz, area, box}, ...]；无目标返回 []。"""
+        """返回 [{cam_xyz, area, box}, ...]；无目标返回 []。
+
+        首帧 VLM；若开了 OSTrack，后续 settle 帧用 tracker 更新框再刷深度。
+        """
         import cv2
         from PIL import Image
 
@@ -237,6 +287,7 @@ class LocateVisionSession:
         last: list[dict] = []
         boxes: list = []
         n = max(8, settle_frames)
+        tracked = False
         for i in range(n):
             cap = self.k4a.get_capture(timeout=2000)
             if cap is None or cap.color is None:
@@ -246,6 +297,7 @@ class LocateVisionSession:
             self.last_frame_bgr = frame_bgr.copy()
             frame_rgb = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
             self.last_frame_rgb = frame_rgb.copy()
+
             if i == 0 or not boxes:
                 t0 = time.time()
                 _, boxes, _, _ = infer_boxes(
@@ -255,6 +307,32 @@ class LocateVisionSession:
                     f"[vision] infer frame {i}: {len(boxes)} box(es), "
                     f"{(time.time() - t0) * 1000:.0f} ms"
                 )
+                if boxes and self.tracker is not None:
+                    try:
+                        self.tracker.reset(frame_bgr, boxes)
+                        tracked = True
+                        print(f"[vision] {self.tracker_label} reset on {len(boxes)} box(es)")
+                    except Exception as exc:
+                        print(f"[warn] tracker reset 失败，后续复用 VLM 框: {exc}")
+                        tracked = False
+            elif tracked and self.tracker is not None:
+                try:
+                    upd = self.tracker.update(frame_bgr)
+                    if upd:
+                        boxes = upd
+                        ms = getattr(self.tracker, "last_track_ms", 0.0)
+                        if i == 1 or i == n - 1:
+                            print(
+                                f"[vision] {self.tracker_label} frame {i}: "
+                                f"{len(boxes)} box(es), {ms:.0f} ms"
+                            )
+                    else:
+                        print(f"[vision] {self.tracker_label} frame {i}: 丢失，复用上一框")
+                        tracked = False
+                except Exception as exc:
+                    print(f"[warn] tracker update 失败: {exc}")
+                    tracked = False
+
             self.last_boxes = list(boxes) if boxes else []
             if not boxes:
                 print(f"[vision] frame {i}: no box")
@@ -468,6 +546,7 @@ def detect_objects_cam_xyz(
     infer_scale: float,
     serial: str,
     settle_frames: int,
+    tracker_cfg: dict | None = None,
 ) -> list[dict]:
     sess = LocateVisionSession(
         text=text,
@@ -479,6 +558,7 @@ def detect_objects_cam_xyz(
         vlm_timeout=vlm_timeout,
         infer_scale=infer_scale,
         serial=serial,
+        tracker_cfg=tracker_cfg,
     )
     try:
         return sess.detect_all(settle_frames)
@@ -614,6 +694,7 @@ def run_vision_preview(
     grasp_offset: list[float],
     display_width: int = 960,
     aruco_cfg: dict | None = None,
+    tracker_cfg: dict | None = None,
 ) -> int:
     """仅预览：按 i 重新 Infer，按 q 退出；绝不发运动。"""
     import cv2
@@ -659,9 +740,11 @@ def run_vision_preview(
         print("[preview] force infer")
 
     viewer = TkLiveViewer("LocateAnything grasp preview (q=quit i=infer)", _force, display_width)
+    tracker = _create_grasp_tracker(tracker_cfg)
+    track_tag = getattr(tracker, "label", "none") if tracker else "none"
     print(
-        "[preview] 绿框=检测；黄框=顶面旋转外接；青线=长边；品红=短边；绿码=ArUco；"
-        "有 ArUco 时优先用码朝向；i=重识别，q=退出。不控臂。"
+        f"[preview] 绿框=检测；黄框=顶面旋转外接；青线=长边；品红=短边；绿码=ArUco；"
+        f"tracker={track_tag}；有 ArUco 时优先用码朝向；i=重识别，q=退出。不控臂。"
     )
 
     try:
@@ -684,11 +767,23 @@ def run_vision_preview(
                 )
                 boxes = sanitize_boxes(boxes, w, h)
                 print(f"[preview] infer {len(boxes)} box(es) in {(time.time()-t0)*1000:.0f} ms")
+                if tracker is not None and boxes:
+                    try:
+                        tracker.reset(frame_bgr, boxes)
+                    except Exception as exc:
+                        print(f"[warn] tracker reset 失败: {exc}")
+            elif tracker is not None and boxes:
+                try:
+                    upd = tracker.update(frame_bgr)
+                    if upd:
+                        boxes = sanitize_boxes(upd, w, h)
+                except Exception as exc:
+                    print(f"[warn] tracker update 失败: {exc}")
 
             draw = ImageDraw.Draw(frame_rgb)
             draw.text(
                 (10, 8),
-                "PREVIEW | yellow=OBB  cyan=LONG  magenta=SHORT | q/i",
+                f"PREVIEW | tracker={track_tag} | yellow=OBB cyan=LONG | q/i",
                 fill=(255, 220, 0),
                 font=font,
             )
@@ -840,6 +935,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--infer-scale", type=float, default=float(defaults.get("infer_scale", 0.6)))
     p.add_argument("--kinect-serial", default=defaults.get("kinect_serial", "000030413612"))
     p.add_argument("--settle-frames", type=int, default=int(defaults.get("settle_frames", 12)))
+    p.add_argument(
+        "--tracker",
+        choices=("none", "ostrack", "csrt"),
+        default=str(defaults.get("tracker_kind", "none")),
+        help="VLM 后中间帧跟框：none | ostrack | csrt（默认读 JSON）",
+    )
     p.add_argument("--time-movej-to-home", type=float, default=float(defaults.get("time_movej_to_home", 5.0)))
     p.add_argument("--time-movep-y-align", type=float, default=float(defaults.get("time_movep_y_align", 5.0)))
     p.add_argument(
@@ -1017,6 +1118,11 @@ def parse_args() -> argparse.Namespace:
     if args.aruco_yaw_offset_deg is not None:
         aruco["yaw_offset_deg"] = float(args.aruco_yaw_offset_deg)
     args.aruco_yaw = aruco
+    # tracker：JSON + CLI --tracker
+    tr = dict(defaults.get("tracker") or {})
+    tr["kind"] = str(args.tracker)
+    args.tracker = tr
+    print(f"[vision] tracker={tr.get('kind', 'none')}")
     args.params = pre_args.params
     print(f"[params] {Path(args.params).resolve()}")
     return args
@@ -1053,6 +1159,7 @@ def main() -> int:
             handeye_path=handeye_path,
             grasp_offset=offset,
             aruco_cfg=getattr(args, "aruco_yaw", None),
+            tracker_cfg=getattr(args, "tracker", None),
         )
 
     do_send = bool(args.yes) and not args.dry_run
@@ -1150,6 +1257,7 @@ def main() -> int:
                 vlm_timeout=args.vlm_timeout,
                 infer_scale=args.infer_scale,
                 serial=args.kinect_serial,
+                tracker_cfg=getattr(args, "tracker", None),
             )
         if args.show_vision:
             try:
@@ -1220,6 +1328,7 @@ def main() -> int:
                     infer_scale=args.infer_scale,
                     serial=args.kinect_serial,
                     settle_frames=args.settle_frames,
+                    tracker_cfg=getattr(args, "tracker", None),
                 )
             if not items:
                 _refresh_vision_ui([], status="no target")
