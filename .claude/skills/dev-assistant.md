@@ -21,34 +21,44 @@ description: 全栈开发助手，适用于机器人应用、服务端和客户�
 
 ## 项目约定
 
-- **主要语言**：Python（默认），C++（提速模块），未来可能引入 Rust
+- **主要语言**：Python（默认）
 - **文档语言**：中文
-- **Commit 格式**：改 <模块> 的 <内容> 解决了 <问题>
+- **Commit 格式**：<类型>: <模块>/<内容>。类型：改/新/删/重构/文档
 - **文档结构**：详见 `.claude/skills/prompts/doc-templates.md`
 - **Bug 流程**：详见 `.claude/skills/prompts/bug-workflow.md`
 
-## 参考架构
+## 架构原则
 
-完整的三层架构示例项目位于 `.claude/skills/examples/mini-task-executor/`：
-- **配置层** `config/` — YAML 配置加载 + 环境变量覆盖（`TASK_EXEC_*` 前缀）
-- **任务层** `task/` — JSON 任务解析 + 状态机执行器（`IDLE → MOVING → GRASPING → RELEASING → WAITING → SENSING`）
-- **硬件层** `hardware/` — Protocol 接口 + Mock/Real 双实现，依赖注入切换
+程序开发的本质是数据处理。先画数据链路，定每个节点的输入输出，然后写代码填空。
 
-### 关键设计模式
+1. **数据流优先**：想清楚数据从哪来、经过什么变换、最终到哪去。模块划分是数据流的结果，不是预先画好的框
+2. **依赖指向内层**：app → interface ← core。core 永远不知道 app 和硬件存在
+3. **模块自包含**：每个 package 含 interface/core/config/test/lib，拎到别的项目也能独立跑
+4. **app 只组装**：app 层只有一件事——拿 interface，创建实现，注入到状态机。不写业务逻辑
+5. **Mock 优先**：开发时用 mock，确认逻辑通了对一次真机就够了
+6. **配置优先级链**：环境变量 > CLI args > YAML 默认值
+7. **错误分类处理**：每种失败想清楚属于哪类——可重试/可降级/需恢复/致命
+8. **可观测性**：统一日志格式 [模块名] 状态，关键节点打点，静默失败是 bug
 
-1. **依赖注入**：`executor = TaskExecutor(hw, config)` — 硬件通过接口注入，不硬编码
-2. **Protocol 抽象**：`RobotHardware(Protocol)` — Mock 和 Real 实现同一接口，无需改业务代码
-3. **状态机驱动**：单 `tick()` 循环 + `Enum` 状态分发 — 仿 ROS2 global_planner_node 风格
-4. **配置驱动**：无硬编码参数 — tick_rate、arrival_tolerance、max_retries 全从 YAML 读取
-5. **环境变量覆盖**：`TASK_EXEC_HARDWARE_MOCK=false` 可在不修改配置的情况下切换模式
+## 项目构建范式
 
-运行示例：
-```bash
-cd .claude/skills/examples/mini-task-executor
-pip install -e .
-python -m src.main --task demo_task.json           # Mock 模式
-python -m src.main --task demo_task.json --real    # 真实硬件（需确认）
 ```
+project/
+├── docs/                    # 文档（按用途分类）
+├── src/<package>/           # 模块包（每个自包含）
+│   ├── lib/                 #   二进制依赖
+│   ├── core/                #   核心逻辑（只依赖 interface）
+│   ├── interface/           #   Protocol 定义（抽象）
+│   ├── config/              #   默认配置
+│   └── test/                #   模块测试（mock）
+├── app/                     # 应用层（组装 src 包，不写逻辑）
+├── scripts/                 # 启动脚本
+├── tests/                   # 端到端测试
+├── tools/                   # 外部工具
+└── envs/                    # 环境依赖
+```
+
+详见 `project.md`。
 
 ## 工作原则
 

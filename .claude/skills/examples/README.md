@@ -1,54 +1,56 @@
 # Mini 任务执行器
 
-开箱即用的任务执行器示例，演示架构至上的模块化设计。
+演示项目构建范式：模块自包含 + app 组装。
 
 ## 快速开始
 
 ```bash
-cd .opencode/examples/mini-task-executor
+cd .claude/skills/examples
 pip install -e .
-python -m src.main --task demo_task.json
+python app/task_app.py               # Mock 模式，无需硬件
+python app/task_app.py --real 10.0.0.1  # 真设备
+bash scripts/task.sh                  # 脚本启动
 ```
-
-## 运行方式
-
-| 模式 | 命令 | 说明 |
-|------|------|------|
-| Mock 仿真 | `python -m src.main --task demo_task.json` | 无需硬件，默认模式 |
-| 强制 Mock | `python -m src.main --task demo_task.json --mock` | 同上 |
-| 真实硬件 | `python -m src.main --task demo_task.json --real` | 连接真实设备 |
 
 ## 架构
 
 ```
-用户 JSON 任务
-  │
-  ▼
-parser.py     → 解析 + 校验 → TaskInstruction 列表
-  │
-  ▼
-executor.py   → 状态机执行
-  │              IDLE → MOVING → GRASPING → RELEASING → SENSING
-  ▼
-interface.py  → 硬件抽象接口（Protocol）
-  ├─ mock.py     模拟硬件（带噪声 + 延迟）
-  └─ real.py     真实硬件（占位）
-  │
-  ▼
-结果输出（TaskResult 列表）
+demo_task.json（任务描述）
+      │
+      ▼
+app/task_app.py          ← 薄入口：组装 + 状态机 + CLI
+      │
+      ├── src/robot/interface/   Robot Protocol（抽象）
+      ├── src/robot/core/        RealRobot（真硬件，占位）
+      └── src/robot/test/mock.py MockRobot（离线测试）
+
+依赖方向：app → interface ← core/mock
+         app 负责接线，core 不知道 app 存在
 ```
 
-## 三层设计
+## 项目结构
 
-| 层 | 职责 | 切换方式 |
-|----|------|---------|
-| 配置层 `config/` | YAML 加载 + 环境变量覆盖 | 改 `defaults.yaml` 或设 `TASK_EXEC_*` 环境变量 |
-| 任务层 `task/` | 解析 + 状态机执行 | 改任务 JSON 文件 |
-| 硬件层 `hardware/` | 抽象接口 + Mock/Real 实现 | 改 `defaults.yaml` 中 `hardware.mock: true/false` |
+```
+examples/
+├── src/robot/             一个自包含的模块包
+│   ├── interface/          Robot Protocol — 定义"机器人能干什么"
+│   ├── core/               核心实现 — 只依赖 interface
+│   ├── config/             默认配置
+│   └── test/mock.py        Mock 替身 — 离线测试用
+├── app/task_app.py         组装层 — 拿 interface，创建实现，注入状态机
+├── scripts/task.sh         启动脚本
+├── tests/                  端到端测试
+├── pyproject.toml
+└── demo_task.json          任务定义
+```
+
+## 和旧版的区别
+
+旧版（flat 三层）：`src/config/` `src/task/` `src/hardware/` 平铺在一起，模块职责模糊。
+
+新版（模块自包含）：每个 `src/<package>/` 是独立闭环，有 interface/core/config/test。`app/` 拆出来专门做组装。一个包拷到别的项目直接能用。
 
 ## 自定义任务
-
-创建 JSON 文件，按以下格式写任务：
 
 ```json
 {
@@ -64,24 +66,9 @@ interface.py  → 硬件抽象接口（Protocol）
 }
 ```
 
-支持的动作：`move_to`、`grasp`、`release`、`wait`、`read_sensor`
-
 ## 测试
 
 ```bash
-# 单元测试
-python tests/test_parser.py
-python tests/test_executor.py
-
-# 进程监听测试
-python tests/monitor.py
+python tests/test_task.py    # 单元测试（mock 硬件）
+python tests/monitor.py      # 进程监听（验证 app 能跑通）
 ```
-
-## 开发助手上手指南
-
-1. 把这个 `.opencode/` 目录整体复制到你的项目
-2. 告诉 AI：`/init <项目名>` 初始化新项目
-3. 开发完成后 `/review <文件>` 审查代码
-4. 遇到 Bug `/fix <描述>` 按五步流程修复
-5. 代码写好后 `/test <文件>` 自动生成测试
-6. 提交前 `/release <版本>` 管理 Git
