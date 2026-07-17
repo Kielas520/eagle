@@ -70,7 +70,13 @@
     "movep_quat_eps_deg": 12.0,
     "_comment_movep_quat_eps_deg": "rotate yaw 后姿态角误差上限(度)；超限视为转爪未完",
     "use_box_yaw": false,
-    "_comment_use_box_yaw": "true=Locate：Y移到(当前X∩长边直线)交点→转爪→沿长边朝向逼近抓短边；false=固定quat+原Y/X"
+    "_comment_use_box_yaw": "true=Locate：Y移到(当前X∩长边直线)交点→转爪→沿长边朝向逼近抓短边；false=固定quat+原Y/X",
+    "use_close_box_yaw": false,
+    "_comment_close_box_yaw": "true=Locate close_box_yaw逼近：约束矩形+沿长边逼近（box_yaw优化版，隐含yaw估计）",
+    "approach_limit_m": 0.08,
+    "_comment_approach_limit_m": "close_box_yaw逼近停止距离(米)，从物体中心沿长边偏移=width/2+limit",
+    "close_rect_multiplier": 2.0,
+    "_comment_close_rect_multiplier": "close_box_yaw约束矩形边长倍率"
   },
 
   "aruco_yaw": {

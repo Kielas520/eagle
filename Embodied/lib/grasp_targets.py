@@ -21,6 +21,8 @@ class PlannedTarget:
     approach_dir: list[float] | None = None  # 短边单位向量 (base XY)
     lateral_dir: list[float] | None = None  # 长边单位向量 (base XY)
     yaw_deg: float | None = None
+    length_m: float = 0.0
+    width_m: float = 0.0
 
 
 def base_xy_distance(xyz: Sequence[float]) -> float:
@@ -59,6 +61,8 @@ def plan_and_rank_targets(
     approach_dirs: Sequence[list[float] | None] | None = None,
     lateral_dirs: Sequence[list[float] | None] | None = None,
     yaw_degs: Sequence[float | None] | None = None,
+    lengths: Sequence[float] | None = None,
+    widths: Sequence[float] | None = None,
 ) -> list[PlannedTarget]:
     """偏置后检查：X/Y/Z 任一超限 → 打印并跳过（右手不动作）。"""
     out: list[PlannedTarget] = []
@@ -106,6 +110,8 @@ def plan_and_rank_targets(
             ld = lateral_dirs[i]
         if yaw_degs is not None and i < len(yaw_degs):
             yd = yaw_degs[i]
+        len_m = float(lengths[i]) if lengths is not None and i < len(lengths) else 0.0
+        wid_m = float(widths[i]) if widths is not None and i < len(widths) else 0.0
         out.append(
             PlannedTarget(
                 xyz=target,
@@ -118,6 +124,8 @@ def plan_and_rank_targets(
                 approach_dir=ad,
                 lateral_dir=ld,
                 yaw_deg=yd,
+                length_m=len_m,
+                width_m=wid_m,
             )
         )
 

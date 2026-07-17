@@ -675,6 +675,8 @@ def _items_with_box_yaw(
         merged["lateral_dir"] = est.short_axis_xy.tolist()
         merged["yaw_deg"] = yaw_deg
         merged["yaw_method"] = est.method
+        merged["length_m"] = float(est.length_m)
+        merged["width_m"] = float(est.width_m)
         out.append(merged)
     return out
 
@@ -1008,6 +1010,24 @@ def parse_args() -> argparse.Namespace:
         help="估计盒子长边 yaw：转 quat + 沿短边逼近；默认关闭=固定 quat + 原 Y/X",
     )
     p.add_argument(
+        "--use-close-box-yaw",
+        action=argparse.BooleanOptionalAction,
+        default=bool(defaults.get("use_close_box_yaw", False)),
+        help="close_box_yaw 逼近：约束矩形+沿长边逼近（box_yaw 优化版，隐含 yaw 估计）",
+    )
+    p.add_argument(
+        "--approach-limit-m",
+        type=float,
+        default=float(defaults.get("approach_limit_m", 0.05)),
+        help="close_box_yaw 逼近停止距离(米)，从物体中心沿长边偏移=width/2+limit",
+    )
+    p.add_argument(
+        "--close-rect-multiplier",
+        type=float,
+        default=float(defaults.get("close_rect_multiplier", 2.0)),
+        help="close_box_yaw 约束矩形边长倍率",
+    )
+    p.add_argument(
         "--aruco-yaw",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -1246,7 +1266,7 @@ def main() -> int:
         print(f"[handeye] {handeye_path}")
         R, t = load_handeye(handeye_path)
         # 常驻视觉会话：loop / yaw / 显示窗口 任一需要
-        if args.loop or args.use_box_yaw or args.show_vision:
+        if args.loop or args.use_box_yaw or args.use_close_box_yaw or args.show_vision:
             vision_sess = LocateVisionSession(
                 text=args.text,
                 mode=args.mode,
@@ -1287,7 +1307,7 @@ def main() -> int:
             R=R,
             t=t,
             offset=offset,
-            use_box_yaw=bool(args.use_box_yaw),
+            use_box_yaw=bool(args.use_box_yaw or args.use_close_box_yaw),
             status=status,
             query=str(args.text),
             aruco_cfg=getattr(args, "aruco_yaw", None),
@@ -1303,8 +1323,10 @@ def main() -> int:
             approach_dirs = [None] * len(bases)
             lateral_dirs = [None] * len(bases)
             yaw_degs = [None] * len(bases)
-            if args.use_box_yaw:
-                print("[warn] mock 模式无法估 yaw，请关 --use-box-yaw 或走真视觉")
+            lengths = [0.0] * len(bases)
+            widths = [0.0] * len(bases)
+            if args.use_box_yaw or args.use_close_box_yaw:
+                print("[warn] mock 模式无法估 yaw，请关 --use-box-yaw/--use-close-box-yaw 或走真视觉")
             if not args.loop:
                 bases = bases[:1]
                 cams, areas = cams[:1], areas[:1]
@@ -1312,6 +1334,8 @@ def main() -> int:
                 approach_dirs = approach_dirs[:1]
                 lateral_dirs = lateral_dirs[:1]
                 yaw_degs = yaw_degs[:1]
+                lengths = lengths[:1]
+                widths = widths[:1]
             items_ui: list[dict] = []
         else:
             if vision_sess is not None:
@@ -1333,7 +1357,7 @@ def main() -> int:
             if not items:
                 _refresh_vision_ui([], status="no target")
                 return []
-            if args.use_box_yaw:
+            if args.use_box_yaw or args.use_close_box_yaw:
                 if vision_sess is None or vision_sess.last_depth is None:
                     print("[error] use_box_yaw 需要 Kinect 深度帧", file=sys.stderr)
                     return []
@@ -1364,6 +1388,8 @@ def main() -> int:
             approach_dirs = []
             lateral_dirs = []
             yaw_degs = []
+            lengths = []
+            widths = []
             assert R is not None and t is not None
             for it in items:
                 cam = it["cam_xyz"]
@@ -1375,6 +1401,8 @@ def main() -> int:
                 approach_dirs.append(it.get("approach_dir"))
                 lateral_dirs.append(it.get("lateral_dir"))
                 yaw_degs.append(it.get("yaw_deg"))
+                lengths.append(float(it.get("length_m", 0.0)))
+                widths.append(float(it.get("width_m", 0.0)))
                 print(
                     f"[handeye] cam {tuple(round(float(x), 4) for x in cam)} → "
                     f"base {tuple(round(float(x), 4) for x in base)}"
@@ -1392,11 +1420,15 @@ def main() -> int:
             approach_dirs=approach_dirs,
             lateral_dirs=lateral_dirs,
             yaw_degs=yaw_degs,
+            lengths=lengths,
+            widths=widths,
         )
         for i, pt in enumerate(planned):
             extra = ""
             if pt.yaw_deg is not None:
                 extra = f"  yaw={pt.yaw_deg:.1f}°"
+            if pt.length_m > 1e-6:
+                extra += f"  L={pt.length_m:.3f} W={pt.width_m:.3f}"
             print(f"[rank] #{i} dist={pt.dist_xy:.3f} xyz={pt.xyz}{extra}")
         if not _refresh_vision_ui(
             items_ui if mock_queue is None else [],
@@ -1452,8 +1484,10 @@ def main() -> int:
             print(
                 f"[loop] on  sort={args.sort_by}  rescan_each={args.rescan_each_grasp}  "
                 f"idle={args.idle_sec}s  max_grasps={args.max_grasps}  "
-                f"use_box_yaw={args.use_box_yaw}  show_vision={args.show_vision}"
+                f"use_box_yaw={args.use_box_yaw}  close_box_yaw={args.use_close_box_yaw}  show_vision={args.show_vision}"
             )
+        elif args.use_close_box_yaw:
+            print(f"[info] close_box_yaw=on：约束矩形+沿长边逼近  limit={args.approach_limit_m}m  mult={args.close_rect_multiplier}")
         elif args.use_box_yaw:
             print("[info] use_box_yaw=on：每目标估 yaw，沿长边逼近抓短边")
         if live_ui is not None:
@@ -1520,6 +1554,8 @@ def main() -> int:
                     titles=titles,
                     approach_dir=pt.approach_dir,
                     lateral_dir=pt.lateral_dir,
+                    length_m=pt.length_m,
+                    width_m=pt.width_m,
                 )
                 if rc == 4:
                     print("[skip] 已跳过本目标 → 尝试下一个；若无下一个则等待重新识别")
