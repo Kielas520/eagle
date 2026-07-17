@@ -274,3 +274,151 @@ def stitch_right_movej(left_hold_14: list[float], right_pose_14: list[float]) ->
     if len(left_hold_14) < 7 or len(right_pose_14) < 14:
         raise ValueError("stitch_right_movej 需要 left≥7、right≥14 维关节")
     return list(left_hold_14[:7]) + [float(x) for x in right_pose_14[7:14]]
+
+
+def _sign(x: float) -> float:
+    return 1.0 if x >= 0 else -1.0
+
+
+def _far_xy(a: list[float], b: list[float], eps: float = 0.015) -> bool:
+    return math.hypot(a[0] - b[0], a[1] - b[1]) > eps or abs(a[2] - b[2]) > eps
+
+
+def build_close_box_yaw_waypoints(
+    right_cur_xyz: list[float],
+    target_xyz: list[float],
+    *,
+    long_dir: list[float],
+    length_m: float,
+    width_m: float,
+    rect_multiplier: float = 2.0,
+    approach_limit_m: float = 0.05,
+    long_standoff_m: float = 0.05,
+    y_eps: float = 0.02,
+    enabled: bool = True,
+) -> list[tuple[str, list[float], bool]]:
+    """close_box_yaw 逼近（box_yaw 优化版）：
+
+    Phase 1 — 约束矩形求交：
+      以物体中心为原点、边长 = length_m * rect_multiplier 的轴对齐正方形，
+      沿 base X 方向朝 baseLink(原点) 移动，与矩形边界求交 → wp1 (home quat)。
+
+    Phase 2 — 同矩形边缘上的 box_yaw 流程：
+      1) 过物体中心的长边直线与 wp1 所在矩形边缘求交 → wp2 (home quat)
+      2) 沿 base Y 从 wp1 平移到 wp2
+      3) 原地转 yaw (yaw quat)
+      4) 可选 pre-approach
+      5) 沿长边逼近，在距物体中心 = width_m/2 + approach_limit_m 处停止
+
+    返回 [(label, xyz, use_yaw_quat), ...]
+    """
+    tx, ty, tz = (float(target_xyz[0]), float(target_xyz[1]), float(target_xyz[2]))
+    cx, cy, cz = (
+        float(right_cur_xyz[0]),
+        float(right_cur_xyz[1]),
+        float(right_cur_xyz[2]),
+    )
+    out: list[tuple[str, list[float], bool]] = []
+
+    if not enabled:
+        stop_dist = float(width_m) * 0.5 + float(approach_limit_m)
+        ld = _unit_xy(long_dir)
+        final_xyz = [tx - ld[0] * stop_dist, ty - ld[1] * stop_dist, tz]
+        return [("grasp (along long)", final_xyz, True)]
+
+    # ── Phase 1: 约束矩形求交 ──
+    L = float(length_m) * float(rect_multiplier) * 0.5
+    if L < 1e-6:
+        L = 0.05  # 最小约束矩形
+
+    if abs(tx) < 1e-6:
+        rect_edge_x = cx
+        print(f"[approach] close_box_yaw tx≈0，保持当前 X={cx:.3f}")
+    else:
+        sx = _sign(tx)
+        rect_edge_x = tx - sx * L
+
+    wp1 = [rect_edge_x, ty, tz]
+
+    # ── Phase 2: 长边直线与同矩形边缘求交 ──
+    ld = _unit_xy(long_dir)
+    lx, ly = ld[0], ld[1]
+
+    if abs(lx) < 0.12:
+        print(f"[approach] close_box_yaw long≈∥Y (lx={lx:.3f})，交点退化 → 物体 Y")
+        wp2 = [rect_edge_x, ty, tz]
+        to_tgt = [tx - rect_edge_x, ty - cy]
+        if to_tgt[0] * lx + to_tgt[1] * ly < 0:
+            ld = [-lx, -ly]
+    else:
+        s = (rect_edge_x - tx) / lx
+        wp2_y = ty + s * ly
+        wp2 = [rect_edge_x, wp2_y, tz]
+        to_tgt = [tx - wp2[0], ty - wp2[1]]
+        if to_tgt[0] * lx + to_tgt[1] * ly < 0:
+            ld = [-lx, -ly]
+            lx, ly = ld[0], ld[1]
+            s = (rect_edge_x - tx) / lx
+            wp2_y = ty + s * ly
+            wp2 = [rect_edge_x, wp2_y, tz]
+
+    approach_unit = _unit_xy([tx - wp2[0], ty - wp2[1]])
+    stop_dist = float(width_m) * 0.5 + float(approach_limit_m)
+    final_xyz = [
+        tx - approach_unit[0] * stop_dist,
+        ty - approach_unit[1] * stop_dist,
+        tz,
+    ]
+
+    standoff = max(0.0, float(long_standoff_m))
+
+    # ── 组装路点 ──
+    if _far_xy([cx, cy, cz], wp1, eps=y_eps):
+        out.append(("Y-to-rect (keep X)", list(wp1), False))
+        rotate_at = list(wp1)
+    else:
+        rotate_at = list(wp1)
+        if _far_xy([cx, cy, cz], wp1, eps=0.01):
+            out.append(("Y-to-rect (keep X)", list(wp1), False))
+
+    if _far_xy(rotate_at, wp2, eps=0.01):
+        out.append(("Y-align on rect (keep X)", list(wp2), False))
+        rotate_at = list(wp2)
+
+    out.append(("rotate yaw (face long)", list(rotate_at), True))
+
+    if standoff > 1e-6:
+        pre_xyz = [
+            tx - approach_unit[0] * (stop_dist + standoff),
+            ty - approach_unit[1] * (stop_dist + standoff),
+            tz,
+        ]
+        if _far_xy(rotate_at, pre_xyz):
+            out.append(("pre-approach (along long)", pre_xyz, True))
+
+    if _far_xy(out[-1][1], final_xyz):
+        out.append(("grasp (along long)", final_xyz, True))
+    elif not any(lb.startswith("grasp") for lb, _, _ in out):
+        out.append(("grasp (along long)", final_xyz, True))
+
+    print(
+        f"[approach] close_box_yaw L={L:.3f} rect_edge_x={rect_edge_x:.3f} "
+        f"wp1=({wp1[0]:.3f},{wp1[1]:.3f}) wp2=({wp2[0]:.3f},{wp2[1]:.3f}) "
+        f"stop_dist={stop_dist:.3f} final=({final_xyz[0]:.3f},{final_xyz[1]:.3f}) "
+        f"long_dir=[{ld[0]:.3f},{ld[1]:.3f}] approach=[{approach_unit[0]:.3f},{approach_unit[1]:.3f}]"
+    )
+
+    # 去重
+    dedup: list[tuple[str, list[float], bool]] = []
+    for item in out:
+        if (
+            dedup
+            and dedup[-1][2] == item[2]
+            and abs(dedup[-1][1][0] - item[1][0]) < 1e-4
+            and abs(dedup[-1][1][1] - item[1][1]) < 1e-4
+            and abs(dedup[-1][1][2] - item[1][2]) < 1e-4
+        ):
+            dedup[-1] = item
+            continue
+        dedup.append(item)
+    return dedup

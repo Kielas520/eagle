@@ -44,14 +44,18 @@ def execute_one_grasp(
     approach_dir: list[float] | None = None,
     lateral_dir: list[float] | None = None,
     grasp_q_final: list[float] | None = None,
+    length_m: float = 0.0,
+    width_m: float = 0.0,
 ) -> int:
     """成功 0；运动失败 2；超限/未到位跳过 4（跳过时尽量不留在半途）。
 
     grasp_q：Y 对齐段姿态（home 固定 quat）。
     grasp_q_final：若给定，转爪及之后路点使用（box yaw 模式）。
     approach_dir：盒子 yaw 时传长边方向（沿长边逼近以抓短边）。
+    length_m / width_m：close_box_yaw 时传盒体尺寸。
     """
     from grasp_approach import (
+        build_close_box_yaw_waypoints,
         build_y_rotate_long_waypoints,
         build_y_then_x_waypoints,
         stitch_right_movej,
@@ -187,8 +191,27 @@ def execute_one_grasp(
         and len(approach_dir) >= 2
         and grasp_q_final is not None
     )
+    use_close_box_yaw = (
+        use_box_yaw
+        and bool(getattr(args, "use_close_box_yaw", False))
+        and float(length_m) > 1e-6
+        and float(width_m) > 1e-6
+    )
     # waypoints: (label, xyz, use_yaw)
-    if use_box_yaw:
+    if use_close_box_yaw:
+        tagged = build_close_box_yaw_waypoints(
+            right_cur,
+            target_xyz,
+            long_dir=approach_dir,  # type: ignore[arg-type]
+            length_m=float(length_m),
+            width_m=float(width_m),
+            rect_multiplier=float(getattr(args, "close_rect_multiplier", 2.0)),
+            approach_limit_m=float(getattr(args, "approach_limit_m", 0.05)),
+            long_standoff_m=float(getattr(args, "x_standoff_m", 0.0)),
+            y_eps=float(args.approach_y_eps),
+            enabled=bool(args.y_first),
+        )
+    elif use_box_yaw:
         standoff = float(getattr(args, "x_standoff_m", 0.0))
         tagged = build_y_rotate_long_waypoints(
             right_cur,
@@ -214,7 +237,7 @@ def execute_one_grasp(
     )
 
     # 用「转爪点 → 目标」实际方向重算 yaw quat，与路点内 long_dir 翻向一致
-    if use_box_yaw and grasp_q_final is not None:
+    if (use_box_yaw or use_close_box_yaw) and grasp_q_final is not None:
         from grasp_approach import grasp_quat_for_approach_dir
 
         rot_xyz = next((xyz for lb, xyz, _ in tagged if "rotate" in lb), None)
@@ -231,8 +254,8 @@ def execute_one_grasp(
                     )
                 grasp_q_final = q_aligned
 
-    if bool(args.y_first) and use_box_yaw and len(tagged) < 2:
-        print("[skip] box-yaw 路点过少，为安全跳过本目标、不动作")
+    if bool(args.y_first) and (use_box_yaw or use_close_box_yaw) and len(tagged) < 2:
+        print("[skip] box-yaw / close-box-yaw 路点过少，为安全跳过本目标、不动作")
         return 4
     if (
         bool(args.y_first)
