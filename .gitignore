@@ -42,3 +42,17 @@ ros_ws/log/
 *.user
 *_TEMP/
 *_TEMP
+
+# VS Code IntelliSense 数据库（大文件，自动生成）
+.vscode/browse.vc.db
+.vscode/browse.vc.db-*
+
+# 模型权重（应放在 ~/eagle_models/ 中）
+Embodied/yolov8n.pt
+Embodied/yolov8s.pt
+
+# YOLO 训练输出
+runs/
+
+# 标定调试日志
+Embodied/calibration/handeye/logs/
