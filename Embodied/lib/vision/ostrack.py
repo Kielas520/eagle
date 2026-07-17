@@ -1,4 +1,4 @@
-"""OSTrack visual tracker wrapper (Magpie tracking_pkg core + OSTrack repo).
+"""OSTrack visual tracker wrapper.
 
 VLM 出框后 init session，中间每帧 track_batch 更新框。接口与 BoxTrackerManager 一致：
     reset(frame_bgr, boxes)  — VLM 校正时调用
@@ -6,31 +6,30 @@ VLM 出框后 init session，中间每帧 track_batch 更新框。接口与 BoxT
 
 依赖：
   1. OSTrack 源码仓库（默认 ~/OSTrack，或环境变量 OSTRACK_PATH）
-  2. 预训练权重（OSTRACK_CHECKPOINT 或构造参数 checkpoint）
-  3. Magpie tracking_pkg 核心：/home/qingyan/Magpie/src/tracking_pkg/tracking_pkg
+  2. 预训练权重（默认 eagle_models/ostrack/pytorch_model.bin）
 """
 
 from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-MAGPIE_TRACKING_PKG = os.environ.get(
-    "MAGPIE_TRACKING_PKG",
-    "/home/qingyan/Magpie/src/tracking_pkg/tracking_pkg",
-)
-DEFAULT_OSTRACK_PATH = os.path.join(os.path.expanduser("~"), "OSTrack")
+_EMB = Path(__file__).resolve().parents[2]  # Embodied/
+DEFAULT_OSTRACK_PATH = os.environ.get("OSTRACK_PATH", os.path.join(os.path.expanduser("~"), "OSTrack"))
 DEFAULT_OSTRACK_CONFIG = "vitb_256_mae_ce_32x4_ep300"
+DEFAULT_CHECKPOINT = os.environ.get(
+    "OSTRACK_CHECKPOINT",
+    str(_EMB.parent / "eagle_models" / "ostrack" / "pytorch_model.bin"),
+)
 DEFAULT_CHECKPOINT_CANDIDATES = [
-    os.environ.get("OSTRACK_CHECKPOINT", ""),
-    "/home/qingyan/OSTrack/output/checkpoints/train/ostrack/damo/cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin",
+    DEFAULT_CHECKPOINT,
     os.path.join(os.path.expanduser("~"), "OSTrack/output/checkpoints/train/ostrack/damo/cv_vitb_video-single-object-tracking_ostrack/pytorch_model.bin"),
-    os.path.join(os.path.expanduser("~"), "OSTrack/output/checkpoints/train/ostrack/pytorch_model.bin"),
-    "/home/tsingtech/OSTrack/output/checkpoints/train/ostrack/pytorch_model.bin",
 ]
+
 
 
 def _resolve_checkpoint(explicit: str | None) -> str:
@@ -54,13 +53,10 @@ def _setup_import_paths(ostrack_path: str | None = None) -> str:
         )
     if root not in sys.path:
         sys.path.insert(0, root)
-    pkg = os.path.abspath(MAGPIE_TRACKING_PKG)
-    if not os.path.isdir(pkg):
-        raise FileNotFoundError(
-            f"Magpie tracking_pkg not found at {pkg}. Set MAGPIE_TRACKING_PKG."
-        )
-    if pkg not in sys.path:
-        sys.path.insert(0, pkg)
+    # 项目内 _ostrack_engine.py 提供 OSTrackModel（无需 Magpie）
+    engine_dir = os.path.dirname(os.path.abspath(__file__))
+    if engine_dir not in sys.path:
+        sys.path.insert(0, engine_dir)
     return root
 
 
@@ -124,7 +120,7 @@ class OSTrackTrackerManager:
         if self._model is not None:
             return
         _setup_import_paths(self.ostrack_path)
-        from core.ostrack_tracker import OSTrackModel
+        from _ostrack_engine import OSTrackModel
 
         ckpt = _resolve_checkpoint(self.checkpoint)
         print(f"Loading OSTrack: config={self.config}, checkpoint={ckpt}, device={self.device}")

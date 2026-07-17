@@ -18,8 +18,8 @@ from typing import Any
 
 import numpy as np
 
-MAGPIE_TRACKING_PKG = os.environ.get(
-    "MAGPIE_TRACKING_PKG",
+_ENGINE_DIR = os.path.dirname(os.path.abspath(__file__))
+    "_ENGINE_DIR = os.path.dirname(os.path.abspath(__file__))
     "/home/qingyan/Magpie/src/tracking_pkg/tracking_pkg",
 )
 DEFAULT_OSTRACK_PATH = os.path.join(os.path.expanduser("~"), "OSTrack")
@@ -54,10 +54,10 @@ def _setup_import_paths(ostrack_path: str | None = None) -> str:
         )
     if root not in sys.path:
         sys.path.insert(0, root)
-    pkg = os.path.abspath(MAGPIE_TRACKING_PKG)
+    pkg = os.path.abspath(_ENGINE_DIR = os.path.dirname(os.path.abspath(__file__))
     if not os.path.isdir(pkg):
         raise FileNotFoundError(
-            f"Magpie tracking_pkg not found at {pkg}. Set MAGPIE_TRACKING_PKG."
+            f"Magpie tracking_pkg not found at {pkg}. Set _ENGINE_DIR = os.path.dirname(os.path.abspath(__file__))
         )
     if pkg not in sys.path:
         sys.path.insert(0, pkg)
@@ -124,7 +124,7 @@ class OSTrackTrackerManager:
         if self._model is not None:
             return
         _setup_import_paths(self.ostrack_path)
-        from core.ostrack_tracker import OSTrackModel
+        from _ostrack_engine import OSTrackModel
 
         ckpt = _resolve_checkpoint(self.checkpoint)
         print(f"Loading OSTrack: config={self.config}, checkpoint={ckpt}, device={self.device}")
