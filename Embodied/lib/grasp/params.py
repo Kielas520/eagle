@@ -7,10 +7,20 @@ import os
 from pathlib import Path
 from typing import Any
 
-_EMB = Path(__file__).resolve().parents[1]
+_EMB = Path(__file__).resolve().parents[2]
 DEFAULT_PARAMS = Path(
     os.environ.get("GRASP_PARAMS", str(_EMB / "config" / "grasp_params.json"))
 )
+
+
+_PROJ = _EMB.parent  # 项目根 eagle/
+
+def _resolve_path(raw: str) -> Path:
+    """相对路径 → 绝对（相对项目根 eagle/），绝对路径不变。"""
+    p = Path(raw).expanduser()
+    if not p.is_absolute():
+        p = (_PROJ / p).resolve()
+    return p
 
 
 def load_grasp_params(path: Path | None = None) -> dict[str, Any]:
@@ -144,14 +154,18 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
 
     if pipeline == "yolo":
         y = vision.get("yolo") or {}
-        out["yolo"] = str(y.get("model", os.environ.get("YOLO_MODEL", str(_EMB.parent / "eagle_models" / "yolo" / "yolov8s.pt"))))
+        _yolo_default = os.environ.get("YOLO_MODEL", str(_EMB.parent / "eagle_models" / "yolo" / "yolov8s.pt"))
+        _yolo_model = str(y.get("model", _yolo_default))
+        out["yolo"] = str(_resolve_path(_yolo_model))
         out["class_name"] = str(y.get("class_name", "mouse"))
         out["conf"] = float(y.get("conf", 0.15))
     else:
         loc = vision.get("locate") or {}
         out["text"] = str(loc.get("text", "mouse"))
         out["mode"] = str(loc.get("mode", "phrase"))
-        out["model"] = str(loc.get("model", os.environ.get("LA_MODEL_PATH", str(_EMB.parent / "eagle_models" / "LocateAnything-3B"))))
+        _la_default = os.environ.get("LA_MODEL_PATH", str(_EMB.parent / "eagle_models" / "LocateAnything-3B"))
+        _la_model = str(loc.get("model", _la_default))
+        out["model"] = str(_resolve_path(_la_model))
         out["vlm_backend"] = str(loc.get("vlm_backend", "local"))
         out["vlm_server"] = str(loc.get("vlm_server", "http://127.0.0.1:8765"))
         out["vlm_api_key"] = str(loc.get("vlm_api_key", ""))

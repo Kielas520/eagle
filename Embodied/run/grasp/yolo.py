@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-_EMB = Path(__file__).resolve().parents[1]
+_EMB = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_EMB / "lib"))
 import lib.emb_path  # noqa: F401
 

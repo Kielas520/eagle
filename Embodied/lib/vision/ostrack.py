@@ -120,17 +120,28 @@ class OSTrackTrackerManager:
         if self._model is not None:
             return
         _setup_import_paths(self.ostrack_path)
-        from _ostrack_engine import OSTrackModel
 
-        ckpt = _resolve_checkpoint(self.checkpoint)
-        print(f"Loading OSTrack: config={self.config}, checkpoint={ckpt}, device={self.device}")
-        self._model = OSTrackModel(
-            config=self.config,
-            checkpoint=ckpt,
-            device=self.device,
-            use_fp16=self.use_fp16,
-            use_compile=self.use_compile,
-        )
+        # OSTrack 内部用 lib.xxx 导入，与我们的 Embodied/lib/ 命名冲突。
+        # 临时从 sys.modules 移除我们的 lib，让 OSTrack 找到自己的 lib。
+        _saved = {}
+        for _key in list(sys.modules):
+            if _key == "lib" or _key.startswith("lib."):
+                _saved[_key] = sys.modules.pop(_key)
+
+        try:
+            from _ostrack_engine import OSTrackModel
+
+            ckpt = _resolve_checkpoint(self.checkpoint)
+            print(f"Loading OSTrack: config={self.config}, checkpoint={ckpt}, device={self.device}")
+            self._model = OSTrackModel(
+                config=self.config,
+                checkpoint=ckpt,
+                device=self.device,
+                use_fp16=self.use_fp16,
+                use_compile=self.use_compile,
+            )
+        finally:
+            sys.modules.update(_saved)
 
     def reset(self, frame_bgr: np.ndarray, boxes: list[dict]) -> None:
         """VLM 出新框时重建全部 OSTrack session。"""

@@ -54,6 +54,7 @@ eagle_models/**/*.py
 eagle_models/**/tokenizer.*
 !eagle_models/**/README.md
 !eagle_models/**/.gitkeep
+*.interp*
 
 # VS Code IntelliSense 数据库（大文件，自动生成）
 .vscode/browse.vc.db

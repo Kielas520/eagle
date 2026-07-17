@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 # 确保 lib/ 和 run/ 可 import
-_ROOT = Path(__file__).resolve().parents[1]
+_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "lib"))
 sys.path.insert(0, str(_ROOT / "run"))
 import lib.emb_path  # noqa: F401

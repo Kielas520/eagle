@@ -7,7 +7,7 @@ import shutil
 import sys
 from pathlib import Path
 
-_DEFAULT = Path(__file__).resolve().parents[3] / "eagle_models" / "yolo"
+_DEFAULT = Path(__file__).resolve().parents[4] / "eagle_models" / "yolo"
 DEST_DIR = _DEFAULT
 DEFAULT_MODELS = ["yolov8n.pt", "yolov8s.pt"]
 
