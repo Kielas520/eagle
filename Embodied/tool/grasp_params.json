@@ -24,9 +24,11 @@
     "movej_to_home": 1.5,
     "_comment_movej_to_home": "开始：双臂 MoveJ 到 home",
     "movep_y_align": 1.5,
-    "_comment_movep_y_align": "抓取前：先对齐 base Y（保持当前右手 X）的 MoveP；未走 Y 中继则不发这步",
+    "_comment_movep_y_align": "抓取前：Y对齐 / Y到长边交点 的 MoveP",
+    "movep_rotate_yaw": 2.5,
+    "_comment_movep_rotate_yaw": "原地转爪时长(秒)。转 yaw 易被下一段打断，建议 ≥2.0；未配置时默认≈Y对齐×1.4",
     "movep_grasp": 1.5,
-    "_comment_movep_grasp": "最终沿 X 逼近到目标 XYZ 的 MoveP",
+    "_comment_movep_grasp": "最终沿长边/X 逼近到目标 XYZ 的 MoveP",
     "movej_via_after_grasp": 1.5,
     "_comment_movej_via_after_grasp": "抓到后先到 via 中转（不再回 home；仅右臂）",
     "movej_to_drop": 1.5,
@@ -65,8 +67,26 @@
     "_comment_right_z_min_m": "右臂 TCP 在 base_Link 下的 Z 下限(米)；偏置后 Z 低于此值则跳过该目标、不做任何动作。null=不检查",
     "movep_reach_eps_m": 0.035,
     "_comment_movep_reach_eps_m": "每段 MoveP 后读 TCP，与目标最大轴误差超过该值(米)则视为未到位：不闭爪、右臂回 home、跳过抓下一个",
+    "movep_quat_eps_deg": 12.0,
+    "_comment_movep_quat_eps_deg": "rotate yaw 后姿态角误差上限(度)；超限视为转爪未完",
     "use_box_yaw": false,
     "_comment_use_box_yaw": "true=Locate：Y移到(当前X∩长边直线)交点→转爪→沿长边朝向逼近抓短边；false=固定quat+原Y/X"
+  },
+
+  "aruco_yaw": {
+    "_comment": "物体顶面贴 ArUco 时优先用码的朝向覆盖 minAreaRect yaw（需 --use-box-yaw）",
+    "enabled": true,
+    "dictionary": "DICT_4X4_50",
+    "_comment_dictionary": "Dictionary4X4；也可用 DICT_4X4_1000。若检不到可试 DICT_4X4_1000",
+    "marker_id": 0,
+    "marker_size_m": 0.025,
+    "_comment_marker_size_m": "黑色外框边长(米)；25mm=0.025",
+    "long_axis": "x",
+    "_comment_long_axis": "码的哪根轴对齐盒子长边：x=OpenCV marker +X（角点0→1）；贴偏了可改 y 或调 yaw_offset_deg",
+    "yaw_offset_deg": 0.0,
+    "_comment_yaw_offset_deg": "在 ArUco 长边方向上再加的固定偏角(度)，贴纸歪了时微调",
+    "require_in_box": true,
+    "_comment_require_in_box": "true=只接受落在 VLM 检测框内的码，避免桌面其它 ArUco 干扰"
   },
 
   "flags": {

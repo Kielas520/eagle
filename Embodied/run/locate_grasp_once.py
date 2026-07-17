@@ -223,6 +223,7 @@ class LocateVisionSession:
         self.fx, self.fy, self.cx, self.cy = get_color_intrinsics(self.k4a)
         self.last_depth = None
         self.last_frame_rgb = None
+        self.last_frame_bgr = None
         self.last_boxes: list = []
 
     def detect_all(self, settle_frames: int) -> list[dict]:
@@ -242,6 +243,7 @@ class LocateVisionSession:
                 continue
             self.last_depth = cap.transformed_depth
             frame_bgr = cv2.cvtColor(cap.color, cv2.COLOR_BGRA2BGR)
+            self.last_frame_bgr = frame_bgr.copy()
             frame_rgb = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
             self.last_frame_rgb = frame_rgb.copy()
             if i == 0 or not boxes:
@@ -326,18 +328,24 @@ class GraspLiveOverlay:
         use_box_yaw: bool,
         status: str = "",
         query: str = "",
+        aruco_cfg: dict | None = None,
     ) -> None:
         from PIL import ImageDraw
 
-        from box_yaw_estimate import draw_box_yaw_overlay, estimate_box_long_edge_yaw
+        from box_yaw_estimate import (
+            draw_box_yaw_overlay,
+            estimate_box_long_edge_yaw,
+            fuse_aruco_into_box_yaw,
+        )
         from detect_kinect_live import box_center
         from kinect_depth_utils import bbox_to_xyz_camera
+        from aruco_yaw_estimate import draw_aruco_yaw_overlay
 
         img = frame_rgb.copy()
         draw = ImageDraw.Draw(img)
         draw.text(
             (10, 8),
-            "LIVE grasp | yellow=OBB  cyan=LONG  magenta=SHORT | q=quit",
+            "LIVE grasp | yellow=OBB  cyan=LONG  magenta=SHORT | green=ArUco | q=quit",
             fill=(255, 220, 0),
             font=self._font,
         )
@@ -393,7 +401,14 @@ class GraspLiveOverlay:
                 draw.ellipse((cpx - r, cpy - r, cpx + r, cpy + r), fill=(255, 255, 0))
 
             if use_box_yaw and depth_mm is not None:
-                yaw_est = estimate_box_long_edge_yaw(
+                import numpy as _np
+
+                frame_bgr = None
+                try:
+                    frame_bgr = _np.asarray(frame_rgb)[:, :, ::-1].copy()
+                except Exception:
+                    frame_bgr = None
+                depth_est = estimate_box_long_edge_yaw(
                     box,
                     depth_mm,
                     fx,
@@ -402,6 +417,18 @@ class GraspLiveOverlay:
                     cy,
                     R_cam_to_base=R,
                     t_cam_to_base=t,
+                )
+                yaw_est, aruco_est = fuse_aruco_into_box_yaw(
+                    depth_est,
+                    frame_bgr,
+                    box,
+                    fx=fx,
+                    fy=fy,
+                    cx=cx,
+                    cy=cy,
+                    R_cam_to_base=R,
+                    t_cam_to_base=t,
+                    aruco_cfg=aruco_cfg,
                 )
                 if yaw_est is not None:
                     draw_box_yaw_overlay(
@@ -416,6 +443,8 @@ class GraspLiveOverlay:
                         t=t,
                         font=self._font,
                     )
+                if aruco_est is not None:
+                    draw_aruco_yaw_overlay(draw, aruco_est, font=self._font)
 
         self._viewer.show(img)
         self._viewer.pump_events()
@@ -501,10 +530,12 @@ def _items_with_box_yaw(
     t: np.ndarray,
     grasp_q_base: list[float],
     min_aspect: float = 1.15,
+    frame_bgr=None,
+    aruco_cfg: dict | None = None,
 ) -> list[dict]:
-    """估计 yaw；失败或长宽比不合理的目标剔除。"""
+    """估计 yaw；失败或长宽比不合理的目标剔除。有 ArUco 时优先用码朝向。"""
     from grasp_approach import grasp_quat_for_approach_dir
-    from box_yaw_estimate import estimate_box_long_edge_yaw
+    from box_yaw_estimate import estimate_box_long_edge_yaw, fuse_aruco_into_box_yaw
 
     out: list[dict] = []
     for i, it in enumerate(items):
@@ -512,7 +543,7 @@ def _items_with_box_yaw(
         if not box:
             print(f"[skip] 目标{i} 无检测框，无法估 yaw")
             continue
-        est = estimate_box_long_edge_yaw(
+        depth_est = estimate_box_long_edge_yaw(
             box,
             depth_mm,
             fx,
@@ -522,10 +553,31 @@ def _items_with_box_yaw(
             R_cam_to_base=R,
             t_cam_to_base=t,
         )
+        est, aruco = fuse_aruco_into_box_yaw(
+            depth_est,
+            frame_bgr,
+            box,
+            fx=fx,
+            fy=fy,
+            cx=cx,
+            cy=cy,
+            R_cam_to_base=R,
+            t_cam_to_base=t,
+            aruco_cfg=aruco_cfg,
+        )
         if est is None:
-            print(f"[skip] 目标{i} yaw 估计失败（深度/顶面点不足）")
+            print(f"[skip] 目标{i} yaw 估计失败（深度/顶面点不足，且无 ArUco）")
             continue
-        if est.width_m > 1e-6 and est.length_m / est.width_m < min_aspect:
+        if aruco is not None:
+            print(
+                f"[yaw] ArUco id={aruco.marker_id} → long={np.degrees(aruco.yaw_rad):.1f}° "
+                f"[{aruco.yaw_source}] 覆盖朝向"
+            )
+        elif (
+            est.width_m > 1e-6
+            and est.length_m / est.width_m < min_aspect
+            and not str(est.method).startswith("aruco")
+        ):
             print(
                 f"[skip] 目标{i} L/W={est.length_m:.3f}/{est.width_m:.3f} "
                 f"不像扁盒子，跳过 yaw 抓取"
@@ -539,10 +591,10 @@ def _items_with_box_yaw(
         )
         merged = dict(it)
         merged["grasp_quat"] = gq
-        # 沿长边逼近 → 抓短边
         merged["approach_dir"] = est.long_axis_xy.tolist()
         merged["lateral_dir"] = est.short_axis_xy.tolist()
         merged["yaw_deg"] = yaw_deg
+        merged["yaw_method"] = est.method
         out.append(merged)
     return out
 
@@ -561,6 +613,7 @@ def run_vision_preview(
     handeye_path: Path | None,
     grasp_offset: list[float],
     display_width: int = 960,
+    aruco_cfg: dict | None = None,
 ) -> int:
     """仅预览：按 i 重新 Infer，按 q 退出；绝不发运动。"""
     import cv2
@@ -569,7 +622,12 @@ def run_vision_preview(
     from detect_by_text import sanitize_boxes
     from detect_kinect_live import TkLiveViewer, box_center, load_cjk_font, tkinter_available
     from detect_video import infer_boxes
-    from box_yaw_estimate import draw_box_yaw_overlay, estimate_box_long_edge_yaw
+    from box_yaw_estimate import (
+        draw_box_yaw_overlay,
+        estimate_box_long_edge_yaw,
+        fuse_aruco_into_box_yaw,
+    )
+    from aruco_yaw_estimate import draw_aruco_yaw_overlay
     from kinect_depth_utils import bbox_to_xyz_camera, get_color_intrinsics
     from kinect_utils import open_kinect
 
@@ -602,8 +660,8 @@ def run_vision_preview(
 
     viewer = TkLiveViewer("LocateAnything grasp preview (q=quit i=infer)", _force, display_width)
     print(
-        "[preview] 绿框=检测；黄框=顶面旋转外接；青线=长边；品红=短边；"
-        "算法=去桌面+顶面掩膜+minAreaRect；i=重识别，q=退出。不控臂。"
+        "[preview] 绿框=检测；黄框=顶面旋转外接；青线=长边；品红=短边；绿码=ArUco；"
+        "有 ArUco 时优先用码朝向；i=重识别，q=退出。不控臂。"
     )
 
     try:
@@ -666,7 +724,7 @@ def run_vision_preview(
                     r = 5
                     draw.ellipse((cpx - r, cpy - r, cpx + r, cpy + r), fill=(255, 255, 0))
 
-                yaw_est = estimate_box_long_edge_yaw(
+                yaw_depth = estimate_box_long_edge_yaw(
                     box,
                     cap.transformed_depth,
                     fx,
@@ -675,6 +733,19 @@ def run_vision_preview(
                     cy,
                     R_cam_to_base=R,
                     t_cam_to_base=t,
+                )
+                aruco_cfg_local = aruco_cfg
+                yaw_est, aruco_est = fuse_aruco_into_box_yaw(
+                    yaw_depth,
+                    frame_bgr,
+                    box,
+                    fx=fx,
+                    fy=fy,
+                    cx=cx,
+                    cy=cy,
+                    R_cam_to_base=R,
+                    t_cam_to_base=t,
+                    aruco_cfg=aruco_cfg_local,
                 )
                 if yaw_est is not None:
                     draw_box_yaw_overlay(
@@ -702,6 +773,14 @@ def run_vision_preview(
                         fill=(255, 140, 0),
                         font=font,
                     )
+                if aruco_est is not None:
+                    draw_aruco_yaw_overlay(draw, aruco_est, font=font)
+                    if just_infer:
+                        print(
+                            f"[yaw] ArUco id={aruco_est.marker_id} "
+                            f"long={np.degrees(aruco_est.yaw_rad):.1f}° "
+                            f"[{aruco_est.yaw_source}]"
+                        )
 
             viewer.show(frame_rgb)
             viewer.pump_events()
@@ -763,7 +842,19 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--settle-frames", type=int, default=int(defaults.get("settle_frames", 12)))
     p.add_argument("--time-movej-to-home", type=float, default=float(defaults.get("time_movej_to_home", 5.0)))
     p.add_argument("--time-movep-y-align", type=float, default=float(defaults.get("time_movep_y_align", 5.0)))
+    p.add_argument(
+        "--time-movep-rotate-yaw",
+        type=float,
+        default=float(defaults.get("time_movep_rotate_yaw", 2.5)),
+        help="原地转爪 MoveP 时长(秒)",
+    )
     p.add_argument("--time-movep-grasp", type=float, default=float(defaults.get("time_movep_grasp", 5.0)))
+    p.add_argument(
+        "--movep-quat-eps-deg",
+        type=float,
+        default=float(defaults.get("movep_quat_eps_deg", 12.0)),
+        help="rotate yaw 后姿态角误差上限(度)",
+    )
     p.add_argument(
         "--time-movej-via-after-grasp",
         type=float,
@@ -814,6 +905,36 @@ def parse_args() -> argparse.Namespace:
         action=argparse.BooleanOptionalAction,
         default=bool(defaults.get("use_box_yaw", False)),
         help="估计盒子长边 yaw：转 quat + 沿短边逼近；默认关闭=固定 quat + 原 Y/X",
+    )
+    p.add_argument(
+        "--aruco-yaw",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="用物体表面 ArUco 优化朝向（覆盖 JSON aruco_yaw.enabled；需 --use-box-yaw）",
+    )
+    p.add_argument(
+        "--aruco-marker-id",
+        type=int,
+        default=None,
+        help="ArUco id（默认读 JSON，当前 0）",
+    )
+    p.add_argument(
+        "--aruco-size-m",
+        type=float,
+        default=None,
+        help="ArUco 黑框边长米（默认 0.025）",
+    )
+    p.add_argument(
+        "--aruco-long-axis",
+        choices=("x", "y"),
+        default=None,
+        help="码的哪根轴对齐盒子长边（默认 x）",
+    )
+    p.add_argument(
+        "--aruco-yaw-offset-deg",
+        type=float,
+        default=None,
+        help="ArUco 朝向固定偏角(度)",
     )
     p.add_argument("--skip-home", action="store_true", default=bool(defaults.get("skip_home", False)))
     p.add_argument(
@@ -882,6 +1003,20 @@ def parse_args() -> argparse.Namespace:
         t = float(args.movep_time)
         args.time_movep_y_align = t
         args.time_movep_grasp = t
+        args.time_movep_rotate_yaw = t
+    # ArUco 朝向：JSON 默认 + CLI 覆盖
+    aruco = dict(defaults.get("aruco_yaw") or {})
+    if args.aruco_yaw is not None:
+        aruco["enabled"] = bool(args.aruco_yaw)
+    if args.aruco_marker_id is not None:
+        aruco["marker_id"] = int(args.aruco_marker_id)
+    if args.aruco_size_m is not None:
+        aruco["marker_size_m"] = float(args.aruco_size_m)
+    if args.aruco_long_axis is not None:
+        aruco["long_axis"] = str(args.aruco_long_axis)
+    if args.aruco_yaw_offset_deg is not None:
+        aruco["yaw_offset_deg"] = float(args.aruco_yaw_offset_deg)
+    args.aruco_yaw = aruco
     args.params = pre_args.params
     print(f"[params] {Path(args.params).resolve()}")
     return args
@@ -917,6 +1052,7 @@ def main() -> int:
             serial=args.kinect_serial,
             handeye_path=handeye_path,
             grasp_offset=offset,
+            aruco_cfg=getattr(args, "aruco_yaw", None),
         )
 
     do_send = bool(args.yes) and not args.dry_run
@@ -1046,6 +1182,7 @@ def main() -> int:
             use_box_yaw=bool(args.use_box_yaw),
             status=status,
             query=str(args.text),
+            aruco_cfg=getattr(args, "aruco_yaw", None),
         )
         return not live_ui.should_quit()
 
@@ -1101,6 +1238,8 @@ def main() -> int:
                     R=R,
                     t=t,
                     grasp_q_base=grasp_q,
+                    frame_bgr=vision_sess.last_frame_bgr,
+                    aruco_cfg=getattr(args, "aruco_yaw", None),
                 )
                 if not items:
                     _refresh_vision_ui([], status="yaw fail / skipped")
