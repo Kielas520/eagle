@@ -1045,10 +1045,16 @@ def parse_args() -> argparse.Namespace:
         help="close_box_yaw：短边外额外留白(米)；越大越靠外",
     )
     p.add_argument(
+        "--grasp-along-inset-ratio",
+        type=float,
+        default=float(defaults.get("grasp_along_inset_ratio", 0.25)),
+        help="深入=长边×比例；13cm物体 0.05≈0.7cm，约3cm用0.25",
+    )
+    p.add_argument(
         "--grasp-along-inset-m",
         type=float,
-        default=float(defaults.get("grasp_along_inset_m", 0.03)),
-        help="close_box_yaw：越过短边再深入(米)；夹不住就加大",
+        default=defaults.get("grasp_along_inset_m"),
+        help="绝对深入(米)，优先于 ratio；例 0.03",
     )
     p.add_argument(
         "--close-rect-multiplier",
@@ -1547,7 +1553,8 @@ def main() -> int:
         elif args.use_close_box_yaw:
             print(
                 f"[info] close_box_yaw=on：约束矩形+沿长边逼近  "
-                f"limit={args.approach_limit_m}m  inset={args.grasp_along_inset_m}m  "
+                f"limit={args.approach_limit_m}m  "
+                f"inset_ratio={args.grasp_along_inset_ratio:.0%}  "
                 f"mult={args.close_rect_multiplier}"
             )
         elif args.use_box_yaw:

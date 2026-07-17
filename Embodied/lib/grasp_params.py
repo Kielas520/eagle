@@ -98,7 +98,13 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "use_box_yaw": bool(approach.get("use_box_yaw", False)),
         "use_close_box_yaw": bool(approach.get("use_close_box_yaw", False)),
         "approach_limit_m": float(approach.get("approach_limit_m", 0.0)),
-        "grasp_along_inset_m": float(approach.get("grasp_along_inset_m", 0.03)),
+        "grasp_along_inset_ratio": float(approach.get("grasp_along_inset_ratio", 0.25)),
+        "grasp_along_inset_m": (
+            None
+            if approach.get("grasp_along_inset_m") is None
+            or approach.get("grasp_along_inset_m") == ""
+            else float(approach.get("grasp_along_inset_m"))
+        ),
         "close_rect_multiplier": float(approach.get("close_rect_multiplier", 2.0)),
         "grasp_offset_base": offset_s,
         "right_z_min": (

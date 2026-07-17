@@ -203,23 +203,41 @@ def execute_one_grasp(
         and len(approach_dir) >= 2
         and grasp_q_final is not None
     )
-    use_close_box_yaw = (
-        use_box_yaw
-        and bool(getattr(args, "use_close_box_yaw", False))
-        and float(length_m) > 1e-6
-        and float(width_m) > 1e-6
-    )
+    want_close = bool(getattr(args, "use_close_box_yaw", False))
+    len_m = float(length_m)
+    wid_m = float(width_m)
+    inset_ratio = float(getattr(args, "grasp_along_inset_ratio", 0.2))
+    approach_limit = float(getattr(args, "approach_limit_m", 0.0))
+    # 绝对深入(米)；>=0 时优先于 ratio。null/缺省则用 ratio
+    _raw_inset_m = getattr(args, "grasp_along_inset_m", None)
+    inset_m_abs: float | None
+    if _raw_inset_m is None or _raw_inset_m == "":
+        inset_m_abs = None
+    else:
+        inset_m_abs = float(_raw_inset_m)
+        if inset_m_abs < 0:
+            inset_m_abs = None
+
+    use_close_box_yaw = want_close and use_box_yaw and len_m > 1e-6 and wid_m > 1e-6
+    if want_close and not use_close_box_yaw:
+        print(
+            f"[warn] 已开 use_close_box_yaw 但无法用 close 路点 "
+            f"(use_box_yaw={use_box_yaw} L={len_m:.4f} W={wid_m:.4f})；"
+            f"将在最终抓取点上仍应用 inset"
+        )
+
     # waypoints: (label, xyz, use_yaw)
     if use_close_box_yaw:
         tagged = build_close_box_yaw_waypoints(
             right_cur,
             target_xyz,
             long_dir=approach_dir,  # type: ignore[arg-type]
-            length_m=float(length_m),
-            width_m=float(width_m),
+            length_m=len_m,
+            width_m=wid_m,
             rect_multiplier=float(getattr(args, "close_rect_multiplier", 2.0)),
-            approach_limit_m=float(getattr(args, "approach_limit_m", 0.0)),
-            grasp_along_inset_m=float(getattr(args, "grasp_along_inset_m", 0.03)),
+            approach_limit_m=approach_limit,
+            grasp_along_inset_ratio=inset_ratio,
+            grasp_along_inset_m=inset_m_abs,
             long_standoff_m=float(getattr(args, "x_standoff_m", 0.0)),
             y_eps=float(args.approach_y_eps),
             enabled=bool(args.y_first),
@@ -243,6 +261,65 @@ def execute_one_grasp(
             enabled=bool(args.y_first),
         )
         tagged = [(lb, xyz, False) for lb, xyz in plain]
+
+    # 统一按「转爪点→中心」方向重写最终 grasp 点，保证 inset 一定生效
+    if (
+        use_box_yaw
+        and len_m > 1e-6
+        and wid_m > 1e-6
+        and tagged
+    ):
+        from grasp_approach import final_along_approach_with_inset
+
+        rot_xyz = next((xyz for lb, xyz, _ in tagged if "rotate" in lb), None)
+        if rot_xyz is None:
+            rot_xyz = list(right_cur)
+        ax = float(target_xyz[0]) - float(rot_xyz[0])
+        ay = float(target_xyz[1]) - float(rot_xyz[1])
+        if math.hypot(ax, ay) < 1e-4 and approach_dir is not None:
+            ax, ay = float(approach_dir[0]), float(approach_dir[1])
+        if math.hypot(ax, ay) >= 1e-4:
+            new_final, stop_dist, inset_m, long_m, short_m = (
+                final_along_approach_with_inset(
+                    target_xyz,
+                    [ax, ay],
+                    width_m=wid_m,
+                    length_m=len_m,
+                    approach_limit_m=approach_limit,
+                    grasp_along_inset_ratio=inset_ratio,
+                    grasp_along_inset_m=inset_m_abs,
+                )
+            )
+            replaced = False
+            for i in range(len(tagged) - 1, -1, -1):
+                lb, _xyz, uy = tagged[i]
+                if lb.startswith("grasp"):
+                    old = tagged[i][1]
+                    tagged[i] = (lb, list(new_final), uy)
+                    replaced = True
+                    mode = (
+                        f"绝对{inset_m*100:.1f}cm"
+                        if inset_m_abs is not None
+                        else f"长边{long_m*100:.1f}cm×{inset_ratio:.0%}={inset_m*100:.1f}cm"
+                    )
+                    print(
+                        f"[approach] inset 生效 ({mode}):  "
+                        f"估 L={len_m*100:.1f}cm W={wid_m*100:.1f}cm → "
+                        f"long={long_m*100:.1f}cm short={short_m*100:.1f}cm  "
+                        f"端面(长边/2)={long_m*50:.1f}cm  "
+                        f"深入={inset_m*100:.1f}cm  "
+                        f"stop距中心={stop_dist*100:.1f}cm  "
+                        f"limit={approach_limit*100:.1f}cm  "
+                        f"grasp {[round(x,3) for x in old]} → "
+                        f"{[round(x,3) for x in new_final]}"
+                    )
+                    break
+            if not replaced:
+                tagged.append(("grasp (along long)", list(new_final), True))
+                print(
+                    f"[approach] inset 追加 grasp: inset={inset_m*100:.1f}cm "
+                    f"stop={stop_dist*100:.1f}cm final={[round(x,3) for x in new_final]}"
+                )
 
     print(
         f"[approach] waypoints={len(tagged)} → "
