@@ -40,7 +40,7 @@ def open_kinect(
     fps_enum = FPS.FPS_30 if fps == 30 else (FPS.FPS_5 if fps == 5 else FPS.FPS_15)
     config = Config(
         color_resolution=ColorResolution.RES_720P,
-        depth_mode=DepthMode.NFOV_UNBINNED if depth else DepthMode.OFF,
+        depth_mode=DepthMode.WFOV_UNBINNED if depth else DepthMode.OFF,
         synchronized_images_only=bool(depth),
         camera_fps=fps_enum,
     )

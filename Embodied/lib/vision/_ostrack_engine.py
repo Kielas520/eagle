@@ -120,7 +120,7 @@ class OSTrackModel:
         params.debug = False
         params.save_all_boxes = False
 
-        self._tracker = _OSTrack(params, 'magpie', device=device)
+        self._tracker = _OSTrack(params, 'magpie')
         self._device = device
         self._use_fp16 = use_fp16
         self._use_compile = use_compile

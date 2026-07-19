@@ -369,6 +369,7 @@ class LocateVisionSession:
                 )
                 if xyz is None:
                     continue
+                    continue
                 area = float((box["x2"] - box["x1"]) * (box["y2"] - box["y1"]))
                 found.append({"cam_xyz": xyz, "area": area, "box": dict(box)})
             if found:
@@ -1588,6 +1589,11 @@ def main() -> int:
                     print("[done] 无可用目标，结束" + ("（dry-run）" if not do_send else ""))
                     return 0 if grasp_n else 3
                 print(f"[loop] 无目标，{args.idle_sec}s 后重试 …")
+                # 空闲后强制刷新 VLM，避免 tracker 复用旧框
+                if vision_sess is not None and vision_sess.tracker is not None:
+                    vision_sess.tracker._sessions = []
+                    vision_sess.last_boxes = []
+                first_scan = True
                 idle_t = max(0.1, float(args.idle_sec))
                 t_end = time.time() + idle_t
                 while time.time() < t_end:
@@ -1605,6 +1611,12 @@ def main() -> int:
 
             any_ok = False
             for pt in batch:
+                # 每次抓取前强制刷新视觉：避免 tracker 复用旧场景的框
+                if vision_sess is not None and vision_sess.tracker is not None:
+                    vision_sess.tracker._sessions = []
+                    vision_sess.last_boxes = []
+                first_scan = True
+
                 q_grasp = pt.grasp_quat if pt.grasp_quat is not None else grasp_q
                 yaw_note = f"  yaw={pt.yaw_deg:.1f}°" if pt.yaw_deg is not None else ""
                 quat_note = (
