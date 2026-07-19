@@ -274,10 +274,13 @@ class LocateVisionSession:
             if self.tracker is not None:
                 self.tracker_label = getattr(self.tracker, "label", kind)
 
-    def detect_all(self, settle_frames: int) -> list[dict]:
+    def detect_all(self, settle_frames: int, *, reuse_tracker: bool = False) -> list[dict]:
         """返回 [{cam_xyz, area, box}, ...]；无目标返回 []。
 
         首帧 VLM；若开了 OSTrack，后续 settle 帧用 tracker 更新框再刷深度。
+
+        reuse_tracker=True：跳过 VLM，只用 tracker 跟踪。
+        仅当 tracker 活跃且有上一轮框时有效；否则自动退回 VLM。
         """
         import cv2
         from PIL import Image
@@ -289,6 +292,12 @@ class LocateVisionSession:
         boxes: list = []
         n = max(8, settle_frames)
         tracked = False
+        # reuse_tracker：跳过 VLM，只用 tracker 跟踪
+        skip_vlm = reuse_tracker and self.tracker is not None and self.tracker.active and self.last_boxes
+        if skip_vlm:
+            boxes = list(self.last_boxes)
+            tracked = True
+            print(f"[vision] {self.tracker_label} 持续跟踪，跳过 VLM（{len(boxes)} box(es)）")
         for i in range(n):
             cap = self.k4a.get_capture(timeout=2000)
             if cap is None or cap.color is None:
@@ -299,7 +308,7 @@ class LocateVisionSession:
             frame_rgb = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
             self.last_frame_rgb = frame_rgb.copy()
 
-            if i == 0 or not boxes:
+            if (i == 0 and not skip_vlm) or (not boxes and not skip_vlm):
                 t0 = time.time()
                 _, boxes, _, _ = infer_boxes(
                     self.worker, frame_rgb, self.text, self.mode, False, self.infer_scale
@@ -330,9 +339,15 @@ class LocateVisionSession:
                     else:
                         print(f"[vision] {self.tracker_label} frame {i}: 丢失，复用上一框")
                         tracked = False
+                        if skip_vlm and not boxes:
+                            # tracker 彻底丢失且跳过 VLM → 退回 VLM
+                            print("[vision] tracker 丢失，退回 VLM")
+                            skip_vlm = False
                 except Exception as exc:
                     print(f"[warn] tracker update 失败: {exc}")
                     tracked = False
+                    if skip_vlm and not boxes:
+                        skip_vlm = False
 
             self.last_boxes = list(boxes) if boxes else []
             if not boxes:
@@ -408,6 +423,7 @@ class GraspLiveOverlay:
         status: str = "",
         query: str = "",
         aruco_cfg: dict | None = None,
+        roi: dict | None = None,
     ) -> None:
         from PIL import ImageDraw
 
@@ -419,12 +435,15 @@ class GraspLiveOverlay:
         from run.detect.vlm_2d import box_center
         from lib.camera.depth import bbox_to_xyz_camera
         from lib.vision.aruco_yaw import draw_aruco_yaw_overlay
+        from lib.vision_roi import draw_roi_overlay
 
         img = frame_rgb.copy()
         draw = ImageDraw.Draw(img)
+        fw, fh = img.size
+        roi_on = " ROI" if (roi and roi.get("enabled")) else ""
         draw.text(
             (10, 8),
-            "LIVE grasp | yellow=OBB  cyan=LONG  magenta=SHORT | green=ArUco | q=quit",
+            f"LIVE grasp | orange=ROI | yellow=OBB  cyan=LONG  magenta=SHORT | green=ArUco | q=quit{roi_on}",
             fill=(255, 220, 0),
             font=self._font,
         )
@@ -434,6 +453,7 @@ class GraspLiveOverlay:
             fill=(200, 200, 200),
             font=self._font,
         )
+        draw_roi_overlay(draw, roi, font=self._font, frame_size=(fw, fh))
 
         # 优先画有深度的 items；否则只画框
         boxes = [it["box"] for it in items if it.get("box")]
@@ -698,6 +718,7 @@ def run_vision_preview(
     display_width: int = 960,
     aruco_cfg: dict | None = None,
     tracker_cfg: dict | None = None,
+    roi: dict | None = None,
 ) -> int:
     """仅预览：按 i 重新 Infer，按 q 退出；绝不发运动。"""
     import cv2
@@ -714,6 +735,7 @@ def run_vision_preview(
     from lib.vision.aruco_yaw import draw_aruco_yaw_overlay
     from lib.camera.depth import bbox_to_xyz_camera, get_color_intrinsics
     from lib.camera.kinect import open_kinect
+    from lib.vision_roi import draw_roi_overlay, filter_items_by_roi, normalize_roi
 
     if not tkinter_available():
         print("[error] 无显示环境（DISPLAY），无法 --preview", file=sys.stderr)
@@ -737,6 +759,7 @@ def run_vision_preview(
     font = load_cjk_font(16)
     force = {"flag": True}
     boxes: list = []
+    roi_n = normalize_roi(roi)
 
     def _force() -> None:
         force["flag"] = True
@@ -746,8 +769,9 @@ def run_vision_preview(
     tracker = _create_grasp_tracker(tracker_cfg)
     track_tag = getattr(tracker, "label", "none") if tracker else "none"
     print(
-        f"[preview] 绿框=检测；黄框=顶面旋转外接；青线=长边；品红=短边；绿码=ArUco；"
-        f"tracker={track_tag}；有 ArUco 时优先用码朝向；i=重识别，q=退出。不控臂。"
+        f"[preview] 绿框=检测；橙框=ROI；黄框=顶面旋转外接；青线=长边；品红=短边；绿码=ArUco；"
+        f"tracker={track_tag}；roi={'on' if roi_n else 'off'}；"
+        f"有 ArUco 时优先用码朝向；i=重识别，q=退出。不控臂。"
     )
 
     try:
@@ -769,28 +793,50 @@ def run_vision_preview(
                     worker, frame_rgb, text, mode, False, infer_scale
                 )
                 boxes = sanitize_boxes(boxes, w, h)
+                if roi_n is not None:
+                    as_items = [{"box": b} for b in boxes]
+                    kept, dropped = filter_items_by_roi(as_items, roi, frame_w=w, frame_h=h)
+                    if dropped:
+                        print(f"[preview] ROI 过滤掉 {dropped} 个")
+                    boxes = [it["box"] for it in kept]
                 print(f"[preview] infer {len(boxes)} box(es) in {(time.time()-t0)*1000:.0f} ms")
                 if tracker is not None and boxes:
                     try:
                         tracker.reset(frame_bgr, boxes)
                     except Exception as exc:
                         print(f"[warn] tracker reset 失败: {exc}")
-            elif tracker is not None and boxes:
+            elif tracker is not None:
                 try:
                     upd = tracker.update(frame_bgr)
                     if upd:
                         boxes = sanitize_boxes(upd, w, h)
+                        if roi_n is not None:
+                            as_items = [{"box": b} for b in boxes]
+                            kept, _ = filter_items_by_roi(as_items, roi, frame_w=w, frame_h=h)
+                            boxes = [it["box"] for it in kept]
+                    elif boxes:
+                        # tracker 丢了一帧但还有旧框，继续用旧框
+                        print(f"[preview] {track_tag} 本帧丢失，复用上一框")
+                    else:
+                        # tracker 彻底丢失 → 自动 VLM
+                        print("[preview] tracker 丢失，自动重新 VLM 识别")
+                        force["flag"] = True
+                        continue
                 except Exception as exc:
                     print(f"[warn] tracker update 失败: {exc}")
+                    if not boxes:
+                        force["flag"] = True
+                        continue
 
             draw = ImageDraw.Draw(frame_rgb)
             draw.text(
                 (10, 8),
-                f"PREVIEW | tracker={track_tag} | yellow=OBB cyan=LONG | q/i",
+                f"PREVIEW | tracker={track_tag} | orange=ROI yellow=OBB cyan=LONG | q/i",
                 fill=(255, 220, 0),
                 font=font,
             )
             draw.text((10, 28), f"query={text!r} mode={mode}", fill=(200, 200, 200), font=font)
+            draw_roi_overlay(draw, roi, font=font, frame_size=(w, h))
 
             for box in boxes:
                 x1, y1, x2, y2 = int(box["x1"]), int(box["y1"]), int(box["x2"]), int(box["y2"])
@@ -1144,6 +1190,18 @@ def parse_args() -> argparse.Namespace:
     tr["kind"] = str(args.tracker)
     args.tracker = tr
     print(f"[vision] tracker={tr.get('kind', 'none')}")
+    # ROI：归一化并打印状态
+    from lib.vision_roi import normalize_roi
+
+    if normalize_roi(args.vision_roi):
+        r = args.vision_roi
+        print(
+            f"[vision] ROI on  "
+            f"({r.get('x1')},{r.get('y1')})-({r.get('x2')},{r.get('y2')})  "
+            f"ref={r.get('image_width')}x{r.get('image_height')}"
+        )
+    else:
+        print("[vision] ROI off（全图）")
     args.params = pre_args.params
     print(f"[params] {Path(args.params).resolve()}")
     return args
@@ -1181,6 +1239,7 @@ def main() -> int:
             grasp_offset=offset,
             aruco_cfg=getattr(args, "aruco_yaw", None),
             tracker_cfg=getattr(args, "tracker", None),
+            roi=getattr(args, "vision_roi", None),
         )
 
     do_send = bool(args.yes) and not args.dry_run
@@ -1312,10 +1371,11 @@ def main() -> int:
             status=status,
             query=str(args.text),
             aruco_cfg=getattr(args, "aruco_yaw", None),
+            roi=getattr(args, "vision_roi", None),
         )
         return not live_ui.should_quit()
 
-    def scan_planned():
+    def scan_planned(*, reuse_tracker: bool = False):
         if mock_queue is not None:
             bases = list(mock_queue)
             cams = [None] * len(bases)
@@ -1340,7 +1400,7 @@ def main() -> int:
             items_ui: list[dict] = []
         else:
             if vision_sess is not None:
-                items = vision_sess.detect_all(args.settle_frames)
+                items = vision_sess.detect_all(args.settle_frames, reuse_tracker=reuse_tracker)
             else:
                 items = detect_objects_cam_xyz(
                     text=args.text,
@@ -1357,6 +1417,24 @@ def main() -> int:
                 )
             if not items:
                 _refresh_vision_ui([], status="no target")
+                return []
+            # ROI 区域过滤
+            from lib.vision_roi import filter_items_by_roi
+
+            fw = fh = None
+            if vision_sess is not None and vision_sess.last_frame_bgr is not None:
+                fh, fw = vision_sess.last_frame_bgr.shape[:2]
+            kept, dropped = filter_items_by_roi(
+                items,
+                getattr(args, "vision_roi", None),
+                frame_w=fw,
+                frame_h=fh,
+            )
+            if dropped:
+                print(f"[roi] 过滤掉 {dropped} 个 ROI 外目标，保留 {len(kept)}")
+            items = kept
+            if not items:
+                _refresh_vision_ui([], status="no target (ROI)")
                 return []
             if args.use_box_yaw or args.use_close_box_yaw:
                 if vision_sess is None or vision_sess.last_depth is None:
@@ -1495,9 +1573,12 @@ def main() -> int:
             print("[info] 识别叠加窗已开（与 preview 同风格）；关窗或按 q 结束循环")
 
         grasp_n = 0
+        first_scan = True
         while True:
             try:
-                planned = scan_planned()
+                reuse = not first_scan and args.loop and vision_sess is not None and vision_sess.tracker is not None
+                planned = scan_planned(reuse_tracker=reuse)
+                first_scan = False
             except RuntimeError as exc:
                 print(f"[vision] {exc}")
                 planned = []
