@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime
 from pathlib import Path
 
@@ -73,15 +74,23 @@ def save(result: CalibrationResult, output_dir: str | Path) -> Path:
     date_dir.mkdir(parents=True, exist_ok=True)
     path = date_dir / f"{now.strftime('%Y-%m-%d_%H-%M-%S')}_calibration.json"
 
+    rpy = _quat_to_rpy(result.orientation)
     data = {
         "position": result.position,
         "orientation": result.orientation,
-        "note": f"standalone | samples={result.num_samples} | reproj_err={result.reproj_error:.6f} m",
-        "source": "handeye_calib",
-        "saved_at": now.isoformat(timespec="seconds"),
+        "rpy": [rpy],
     }
     path.write_text(json.dumps(data, indent=4, ensure_ascii=False) + "\n", encoding="utf-8")
     return path
+
+
+def _quat_to_rpy(quat_xyzw: list[float]) -> list[float]:
+    """四元数 (x, y, z, w) → RPY (roll, pitch, yaw)。"""
+    qx, qy, qz, qw = quat_xyzw
+    roll = math.atan2(2 * (qw * qx + qy * qz), 1 - 2 * (qx * qx + qy * qy))
+    pitch = math.asin(2 * (qw * qy - qz * qx))
+    yaw = math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz))
+    return [roll, pitch, yaw]
 
 
 def _matrix_to_quat_xyzw(T: np.ndarray) -> list[float]:
