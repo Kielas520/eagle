@@ -15,8 +15,12 @@ fi
 
 export PATH="${HOME}/.local/bin:${CYCLONEDDS_HOME}/bin:${PATH}"
 
-# unitree_sdk2_python：editable pip 在本机可能失败，直接 PYTHONPATH
-export UNITREE_SDK2_PY="${DATA_COLLECTION_ROOT}/third_party/unitree_sdk2_python"
+# unitree_sdk2_python：项目自带（tools/sdk/），外部 fallback
+if [[ -d "${UNLOAD_ROOT}/tools/sdk/unitree_sdk2py" ]]; then
+    export UNITREE_SDK2_PY="${UNLOAD_ROOT}/tools/sdk"
+elif [[ -d "${DATA_COLLECTION_ROOT}/third_party/unitree_sdk2_python" ]]; then
+    export UNITREE_SDK2_PY="${DATA_COLLECTION_ROOT}/third_party/unitree_sdk2_python"
+fi
 export PYTHONPATH="${UNLOAD_ROOT}:${UNITREE_SDK2_PY}:${PYTHONPATH:-}"
 
 # 可选：指定 DDS 网卡（真机时取消注释并改成实际接口名）
@@ -24,7 +28,7 @@ export PYTHONPATH="${UNLOAD_ROOT}:${UNITREE_SDK2_PY}:${PYTHONPATH:-}"
 # export CYCLONEDDS_URI="file://${UNLOAD_ROOT}/tools/setup/cyclonedds.xml"
 
 # Pinocchio IK / MuJoCo 仿真：使用 conda env（系统 python 无 pinocchio）
-export UNLOAD_CONDA_ENV="${UNLOAD_CONDA_ENV:-lerobot}"
+export UNLOAD_CONDA_ENV="${UNLOAD_CONDA_ENV:-locateanything}"
 
 unload_env_ok() {
   if [[ -f "${CYCLONEDDS_HOME}/lib/libddsc.so" ]]; then

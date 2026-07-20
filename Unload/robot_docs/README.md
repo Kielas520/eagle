@@ -30,4 +30,5 @@
 | [ROBOT_INTRO.md](ROBOT_INTRO.md) | 机器人开发完整入门 | 入门 |
 | [CONTROL_BASIC.md](CONTROL_BASIC.md) | 上层运控开发方法论（初级） | 初级 |
 | [CONTROL_ADVANCED.md](CONTROL_ADVANCED.md) | 上层运控开发方法论（高级） | 高级 |
+| [CONTROL_PIPELINE.md](CONTROL_PIPELINE.md) | 控制链路全解析（moveP→IK→moveJ→插值→DDS→PD→电流闭环） | 中级 |
 | [METHODOLOGY.md](METHODOLOGY.md) | sim2real 开发全流程方法论 | 中级 |
