@@ -1,0 +1,20 @@
+[project]
+name = "handeye_calib"
+version = "0.1.0"
+description = "TRON2 手眼标定 — 独立 Python 程序"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "opencv-python",
+    "pyk4a",
+    "websocket-client",
+    "rich",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.backends._legacy:_Backend"

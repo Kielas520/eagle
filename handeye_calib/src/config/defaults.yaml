@@ -1,0 +1,23 @@
+# 手眼标定默认配置
+# 可通过同名环境变量覆盖（前缀 HAND_EYE_），例: export HAND_EYE_MARKER_SIZE=0.10
+
+camera:
+  serial: "000030413612"         # Kinect 序列号
+  marker_id: 0                   # ArUco 标记 ID
+  marker_size: 0.1             # 标记边长（米）
+  dictionary: "DICT_4X4_1000"    # ArUco 字典
+
+robot:
+  ip: "10.192.1.2"              # TRON2 IP
+  port: 5000
+  accid: "DACH_TRON2A_130"
+  arm: "right"                   # 左 left / 右 right
+
+calibration:
+  min_samples: 3                 # 最少采样数（达到后可解）
+  output_dir: "./Embodied/calib_data/handeye"  # 输出目录（相对项目根）
+  method: "tsai"                 # 求解方法（当前仅 tsai）
+
+display:
+  refresh_hz: 8                  # Rich 刷新率
+  tcp_interval: 0.3              # TCP 查询间隔（秒）
