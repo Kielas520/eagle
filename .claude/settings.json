@@ -2,7 +2,10 @@
   "permissions": {
     "allow": [
       "Bash(ls -la /home/qingyan/eagle/.claude/ 2>/dev/null; echo \"---\"; ls -la /home/qingyan/.claude/ 2>/dev/null)",
-      "Read(//home/qingyan/.claude/**)"
+      "Read(//home/qingyan/.claude/**)",
+      "Bash(git ls-tree *)",
+      "Bash(git rm *)",
+      "Bash(git checkout *)"
     ]
   }
 }
