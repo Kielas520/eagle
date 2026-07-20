@@ -10,7 +10,9 @@
 | 相机 | Azure Kinect | Azure Kinect（计划同部署） |
 | 工位 | 传送带前上料 | 传送带下半下料区 |
 
-文档：[DEV.md](docs/DEV.md) · [FEASIBILITY.md](docs/FEASIBILITY.md) · [TODO.md](docs/TODO.md)
+项目文档：[DEV.md](docs/DEV.md) · [FEASIBILITY.md](docs/FEASIBILITY.md) · [TODO.md](docs/TODO.md)
+
+通用方法论文档：[robot_docs/](robot_docs/) · [入门指南](robot_docs/ROBOT_INTRO.md) · [初级运控](robot_docs/CONTROL_BASIC.md) · [高级运控](robot_docs/CONTROL_ADVANCED.md) · [开发方法论](robot_docs/METHODOLOGY.md)
 
 依赖：[`requirements.txt`](requirements.txt)（DDS 核心）· [`requirements-sim.txt`](requirements-sim.txt)（仿真额外）
 

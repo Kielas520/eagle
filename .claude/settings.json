@@ -28,7 +28,12 @@
       "Bash(bash -n tools/teach/read_joints.sh)",
       "Bash(bash -n tools/setup/setup_sdk.sh)",
       "Bash(bash -n tools/setup/verify_sdk.sh)",
-      "Bash(bash -n tools/teach/check_g1_connection.sh)"
+      "Bash(bash -n tools/teach/check_g1_connection.sh)",
+      "Bash(find /home/qingyan/data_collection/third_party/unitree_sdk2_python -name \"*.py\" -type f 2>/dev/null | head -30)",
+      "Read(//home/qingyan/data_collection/third_party/unitree_sdk2_python/**)",
+      "Bash(find /home/qingyan/data_collection/third_party/unitree_sdk2_python -path \"*g1*\" -o -path \"*arm*\" 2>/dev/null | sort)",
+      "Read(//home/qingyan/data_collection/third_party/unitree_sdk2_python/example/g1/high_level/**)",
+      "Read(//home/qingyan/data_collection/third_party/unitree_sdk2_python/unitree_sdk2py/g1/arm/**)"
     ],
     "additionalDirectories": [
       "/home/qingyan/eagle/document"
