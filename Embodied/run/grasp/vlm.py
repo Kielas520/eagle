@@ -228,6 +228,62 @@ def _create_grasp_tracker(cfg: dict | None):
     return None
 
 
+def _box_iou(a: dict, b: dict) -> float:
+    """两个 {x1,y1,x2,y2} 框的 IoU。"""
+    x1 = max(float(a["x1"]), float(b["x1"]))
+    y1 = max(float(a["y1"]), float(b["y1"]))
+    x2 = min(float(a["x2"]), float(b["x2"]))
+    y2 = min(float(a["y2"]), float(b["y2"]))
+    if x1 >= x2 or y1 >= y2:
+        return 0.0
+    inter = (x2 - x1) * (y2 - y1)
+    area_a = max(1.0, (float(a["x2"]) - float(a["x1"])) * (float(a["y2"]) - float(a["y1"])))
+    area_b = max(1.0, (float(b["x2"]) - float(b["x1"])) * (float(b["y2"]) - float(b["y1"])))
+    return inter / (area_a + area_b - inter)
+
+
+def _match_boxes_stable(
+    curr_boxes: list[dict],
+    prev_stable: dict[int, dict],
+    *,
+    iou_threshold: float = 0.3,
+) -> dict[int, dict]:
+    """IoU 贪心匹配 → 更新连续出现计数。
+
+    prev_stable: {identity: {count, box}}
+    返回: {identity: {count, box}} 更新后的稳定追踪
+    """
+    if not curr_boxes:
+        return {}
+
+    new_stable: dict[int, dict] = {}
+    used_prev: set[int] = set()
+
+    # 当前每个 box 找上一帧最佳 IoU 匹配
+    for cb in curr_boxes:
+        best_iou = 0.0
+        best_pid = -1
+        for pid, info in prev_stable.items():
+            if pid in used_prev:
+                continue
+            iou = _box_iou(info["box"], cb)
+            if iou > best_iou:
+                best_iou = iou
+                best_pid = pid
+        if best_iou >= iou_threshold and best_pid >= 0:
+            used_prev.add(best_pid)
+            new_stable[best_pid] = {
+                "count": prev_stable[best_pid]["count"] + 1,
+                "box": cb,
+            }
+        else:
+            # 新出现的目标
+            new_id = max(list(prev_stable.keys()) + [-1]) + 1
+            new_stable[new_id] = {"count": 1, "box": cb}
+
+    return new_stable
+
+
 class LocateVisionSession:
     """保持 LocateAnything + Kinect 打开，供 loop 反复扫。"""
 
@@ -274,13 +330,16 @@ class LocateVisionSession:
             if self.tracker is not None:
                 self.tracker_label = getattr(self.tracker, "label", kind)
 
-    def detect_all(self, settle_frames: int, *, reuse_tracker: bool = False) -> list[dict]:
+    def detect_all(self, settle_frames: int, *, reuse_tracker: bool = False, stable_frames: int = 8) -> list[dict]:
         """返回 [{cam_xyz, area, box}, ...]；无目标返回 []。
 
         首帧 VLM；若开了 OSTrack，后续 settle 帧用 tracker 更新框再刷深度。
 
         reuse_tracker=True：跳过 VLM，只用 tracker 跟踪。
         仅当 tracker 活跃且有上一轮框时有效；否则自动退回 VLM。
+
+        稳定判定：目标需连续出现 ≥stable_frames 帧才返回。
+        tracker 活跃时按列表位置匹配身份；否则用 IoU 匹配。
         """
         import cv2
         from PIL import Image
@@ -288,10 +347,12 @@ class LocateVisionSession:
         from tool.detect.detect_video import infer_boxes
         from lib.camera.depth import bbox_to_xyz_camera
 
-        last: list[dict] = []
+        n = max(stable_frames, settle_frames)
         boxes: list = []
-        n = max(8, settle_frames)
         tracked = False
+        stable_tracker: dict[int, dict] = {}  # identity → {count, box}
+        last_stable: list[dict] = []  # 最终稳定目标的结果
+
         # reuse_tracker：跳过 VLM，只用 tracker 跟踪
         skip_vlm = reuse_tracker and self.tracker is not None and self.tracker.active and self.last_boxes
         if skip_vlm:
@@ -351,10 +412,55 @@ class LocateVisionSession:
 
             self.last_boxes = list(boxes) if boxes else []
             if not boxes:
+                # 本帧无框 → 重置所有稳定性计数
+                stable_tracker.clear()
                 print(f"[vision] frame {i}: no box")
                 continue
+
+            # ── 稳定性追踪 ──
+            if tracked and self.tracker is not None:
+                # tracker 保持列表顺序 → identity = 列表索引
+                new_stable: dict[int, dict] = {}
+                for j, box in enumerate(boxes):
+                    if j in stable_tracker:
+                        new_stable[j] = {
+                            "count": stable_tracker[j]["count"] + 1,
+                            "box": box,
+                        }
+                    else:
+                        new_stable[j] = {"count": 1, "box": box}
+                stable_tracker = new_stable
+            else:
+                # 无 tracker → IoU 匹配
+                stable_tracker = _match_boxes_stable(
+                    boxes,
+                    stable_tracker,
+                )
+
+            # 收集稳定目标（连续出现 ≥ stable_frames）
+            stable_ids = {iid for iid, info in stable_tracker.items() if info["count"] >= stable_frames}
+            n_stable = len(stable_ids)
+            if n_stable > 0:
+                print(
+                    f"[vision] frame {i}: {len(boxes)} box(es)  "
+                    f"stable={n_stable}/{len(stable_tracker)} "
+                    f"(need ≥{stable_frames} frames)"
+                )
+
+            # 计算深度 XYZ（仅对稳定目标）
             found: list[dict] = []
-            for box in boxes:
+            for j, box in enumerate(boxes):
+                # tracker 活跃时 identity=j；否则需确认是否在 stable_ids 中
+                is_stable = False
+                if tracked and self.tracker is not None:
+                    is_stable = j in stable_ids
+                else:
+                    # 找到此 box 对应的 stable identity
+                    for iid, info in stable_tracker.items():
+                        if info["box"] is box and iid in stable_ids:
+                            is_stable = True
+                            break
+
                 xyz = bbox_to_xyz_camera(
                     box,
                     cap.transformed_depth,
@@ -369,16 +475,35 @@ class LocateVisionSession:
                 )
                 if xyz is None:
                     continue
-                    continue
                 area = float((box["x2"] - box["x1"]) * (box["y2"] - box["y1"]))
-                found.append({"cam_xyz": xyz, "area": area, "box": dict(box)})
+                item = {"cam_xyz": xyz, "area": area, "box": dict(box)}
+                found.append(item)
+                if is_stable:
+                    last_stable.append(item)
+
             if found:
-                last = found
-                print(f"[vision] frame {i}: {len(found)} target(s) with depth")
+                print(f"[vision] frame {i}: {len(found)} target(s) with depth  "
+                       f"({sum(1 for _ in stable_ids)} stable)")
                 for j, it in enumerate(found):
                     x, y, z = it["cam_xyz"]
                     print(f"  [{j}] cam=({x:.3f},{y:.3f},{z:.3f}) area={it['area']:.0f}")
-        return last
+
+        # 去重：last_stable 可能同一目标在多帧中重复出现
+        seen = set()
+        dedup: list[dict] = []
+        for it in reversed(last_stable):
+            key = (round(it["cam_xyz"][0], 4), round(it["cam_xyz"][1], 4), round(it["cam_xyz"][2], 4))
+            if key not in seen:
+                seen.add(key)
+                dedup.append(it)
+        dedup.reverse()
+
+        if dedup:
+            print(f"[vision] stable result: {len(dedup)} target(s) (need ≥{stable_frames} consecutive frames)")
+        else:
+            print(f"[vision] no stable target (need ≥{stable_frames} consecutive frames, "
+                  f"scanned {n} frames)")
+        return dedup
 
     def close(self) -> None:
         self.k4a.stop()
@@ -568,6 +693,7 @@ def detect_objects_cam_xyz(
     infer_scale: float,
     serial: str,
     settle_frames: int,
+    stable_frames: int = 8,
     tracker_cfg: dict | None = None,
 ) -> list[dict]:
     sess = LocateVisionSession(
@@ -583,7 +709,7 @@ def detect_objects_cam_xyz(
         tracker_cfg=tracker_cfg,
     )
     try:
-        return sess.detect_all(settle_frames)
+        return sess.detect_all(settle_frames, stable_frames=stable_frames)
     finally:
         sess.close()
 
@@ -986,6 +1112,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--kinect-serial", default=defaults.get("kinect_serial", "000030413612"))
     p.add_argument("--settle-frames", type=int, default=int(defaults.get("settle_frames", 12)))
     p.add_argument(
+        "--stable-frames",
+        type=int,
+        default=int(defaults.get("stable_frames", 8)),
+        help="目标需连续出现此帧数才视为稳定、允许抓取；≤settle_frames",
+    )
+    p.add_argument(
         "--tracker",
         choices=("none", "ostrack", "csrt"),
         default=str(defaults.get("tracker_kind", "none")),
@@ -1143,7 +1275,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--rescan-each-grasp",
         action=argparse.BooleanOptionalAction,
-        default=bool(defaults.get("rescan_each_grasp", False)),
+        default=bool(defaults.get("rescan_each_grasp", True)),
+        help="loop 模式下强制 true（每次抓后重新识别），忽略此参数",
     )
     p.add_argument("--idle-sec", type=float, default=float(defaults.get("idle_sec", 2.0)))
     p.add_argument(
@@ -1401,7 +1534,7 @@ def main() -> int:
             items_ui: list[dict] = []
         else:
             if vision_sess is not None:
-                items = vision_sess.detect_all(args.settle_frames, reuse_tracker=reuse_tracker)
+                items = vision_sess.detect_all(args.settle_frames, reuse_tracker=reuse_tracker, stable_frames=args.stable_frames)
             else:
                 items = detect_objects_cam_xyz(
                     text=args.text,
@@ -1414,6 +1547,7 @@ def main() -> int:
                     infer_scale=args.infer_scale,
                     serial=args.kinect_serial,
                     settle_frames=args.settle_frames,
+                    stable_frames=args.stable_frames,
                     tracker_cfg=getattr(args, "tracker", None),
                 )
             if not items:
@@ -1562,7 +1696,8 @@ def main() -> int:
 
         if args.loop:
             print(
-                f"[loop] on  sort={args.sort_by}  rescan_each={args.rescan_each_grasp}  "
+                f"[loop] on  sort={args.sort_by}  "
+                f"stable_frames={args.stable_frames}  settle={args.settle_frames}  "
                 f"idle={args.idle_sec}s  max_grasps={args.max_grasps}  "
                 f"use_box_yaw={args.use_box_yaw}  close_box_yaw={args.use_close_box_yaw}  show_vision={args.show_vision}"
             )
@@ -1605,7 +1740,8 @@ def main() -> int:
                     time.sleep(0.05)
                 continue
 
-            batch = planned[:1] if args.rescan_each_grasp else planned
+            # loop 模式：每次只抓最近的一个目标，抓完强制重新识别
+            batch = planned[:1]
             if not args.loop:
                 batch = planned[:1]
 
@@ -1628,6 +1764,7 @@ def main() -> int:
                     f"\n[grasp] #{grasp_n + 1} xyz={pt.xyz} dist={pt.dist_xy:.3f} "
                     f"{quat_note}{yaw_note}"
                 )
+                print("[loop] 开始抓取动作 → 完成后将重新识别")
                 rc = execute_one_grasp(
                     ws=ws,
                     args=args,
@@ -1652,12 +1789,13 @@ def main() -> int:
                     width_m=pt.width_m,
                 )
                 if rc == 4:
-                    print("[skip] 已跳过本目标 → 尝试下一个；若无下一个则等待重新识别")
-                    continue
+                    print("[skip] 已跳过本目标 → 重新识别")
+                    break
                 if rc != 0:
                     return rc
                 any_ok = True
                 grasp_n += 1
+                print("[loop] 抓取动作完成 → 重新识别")
                 if mock_queue is not None and args.loop and mock_queue:
                     bi = min(
                         range(len(mock_queue)),
@@ -1669,8 +1807,8 @@ def main() -> int:
                 if args.max_grasps is not None and grasp_n >= int(args.max_grasps):
                     print(f"\n[done] 已达 max_grasps={args.max_grasps}")
                     return 0
-                if args.rescan_each_grasp:
-                    break
+                # 抓完一个 → break 出 for，回到 while 顶部重新 scan_planned
+                break
 
             if not args.loop:
                 print("\n[done] 流程结束" + ("（dry-run）" if not do_send else ""))

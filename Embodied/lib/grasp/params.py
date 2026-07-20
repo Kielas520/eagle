@@ -147,7 +147,8 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
     loop = cfg.get("loop") or {}
     out["loop"] = bool(loop.get("enabled", False))
     out["sort_by"] = str(loop.get("sort_by", "base_xy"))
-    out["rescan_each_grasp"] = bool(loop.get("rescan_each_grasp", False))
+    out["rescan_each_grasp"] = bool(loop.get("rescan_each_grasp", True))
+    out["stable_frames"] = int(loop.get("stable_frames", 8))
     out["idle_sec"] = float(loop.get("idle_sec", 2.0))
     out["exit_when_empty"] = bool(loop.get("exit_when_empty", False))
     mg = loop.get("max_grasps")
