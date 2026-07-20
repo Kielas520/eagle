@@ -8,7 +8,7 @@
 
 - [x] 在 `eagle/Unload/` 建独立目录，与 `Embodied/` 隔离
 - [x] 安装脚本：`tools/setup/setup_sdk.sh` + `tools/setup/verify_sdk.sh` + `env.sh`
-- [x] 文档记录：[DEV.md](DEV.md)（安全 / 仿真 / MoveJ·MoveP / 日志）
+- [x] 文档记录：[DEV.md](../design/DEV.md)（安全 / 仿真 / MoveJ·MoveP / 日志）
 - [x] 本机执行安装并通过 `verify_sdk.sh`（DDS OK；pinocchio 在 conda `lerobot`）
 - [x] `requirements.txt` / `requirements-sim.txt` 异地复现
 - [ ] 写清网络拓扑：G1D / 工控机网卡 / Kinect USB / 是否与上料机同网段

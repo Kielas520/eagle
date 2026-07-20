@@ -33,7 +33,9 @@
       "Read(//home/qingyan/data_collection/third_party/unitree_sdk2_python/**)",
       "Bash(find /home/qingyan/data_collection/third_party/unitree_sdk2_python -path \"*g1*\" -o -path \"*arm*\" 2>/dev/null | sort)",
       "Read(//home/qingyan/data_collection/third_party/unitree_sdk2_python/example/g1/high_level/**)",
-      "Read(//home/qingyan/data_collection/third_party/unitree_sdk2_python/unitree_sdk2py/g1/arm/**)"
+      "Read(//home/qingyan/data_collection/third_party/unitree_sdk2_python/unitree_sdk2py/g1/arm/**)",
+      "Bash(sed -i 's|\\\\[TODO.md\\\\]\\(TODO.md\\)|[TODO.md]\\(../tracking/TODO.md\\)|' /home/qingyan/eagle/Unload/docs/design/DEV.md)",
+      "Bash(sed -i 's|\\\\[FEASIBILITY.md\\\\]\\(FEASIBILITY.md\\)|FEASIBILITY.md（同目录）|' /home/qingyan/eagle/Unload/docs/design/DEV.md)"
     ],
     "additionalDirectories": [
       "/home/qingyan/eagle/document"

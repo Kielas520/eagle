@@ -287,13 +287,13 @@ data_collection/third_party/
 1. `setup_sdk.sh` + `verify_sdk.sh`  
 2. MuJoCo 或 `--dry-run` IK smoke  
 3. `src/robot/core/arm.py` + `src/robot/core/hand.py` + `run/smoke_arm_hand.py --yes`（小幅度）  
-4. 手眼 + 检测 + 静态闭环（见 [TODO.md](TODO.md)）
+4. 手眼 + 检测 + 静态闭环（见 [TODO.md](../tracking/TODO.md)）
 
 ---
 
 ## 8. 相关文档
 
-- [FEASIBILITY.md](FEASIBILITY.md) — 可行性与风险  
-- [TODO.md](TODO.md) — Phase 0–6  
+- FEASIBILITY.md（同目录） — 可行性与风险  
+- [TODO.md](../tracking/TODO.md) — Phase 0–6  
 - [TRON_SIM.md](../Embodied/document/TRON_SIM.md) — RViz 仿真参考  
 - [LeRobot G1 官方文档](https://huggingface.co/docs/lerobot/en/unitree_g1)
