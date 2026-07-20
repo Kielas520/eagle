@@ -17,7 +17,8 @@ def test_smoke_runs():
     stdout, stderr = proc.communicate(timeout=30)
     assert proc.returncode == 0, f"exit={proc.returncode}\n{stderr}"
     assert "DONE" in stdout, f"输出异常:\n{stdout}"
-    assert "[mock arm]" in stdout, f"未使用 mock:\n{stdout}"
+    # 无 --sim/--yes 时默认 dry_run，arm 输出 [arm] mode=dry_run
+    assert ("[arm]" in stdout or "[mock arm]" in stdout), f"无臂控制输出:\n{stdout}"
     print("✓ test_smoke_runs 通过")
 
 

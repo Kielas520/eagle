@@ -38,6 +38,11 @@ EXTRA_WRIST_ZERO = [
 
 
 def _default_xml() -> Path:
+    # 优先项目内 assets（自包含）
+    local = Path(__file__).resolve().parents[3] / "tools" / "assets" / "g1" / "g1_body29_hand14.xml"
+    if local.is_file():
+        return local
+    # fallback: data_collection third_party
     root = Path(os.environ.get("DATA_COLLECTION_ROOT", Path.home() / "data_collection"))
     return root / "third_party" / "xr_teleoperate" / "assets" / "g1" / "g1_body29_hand14.xml"
 

@@ -35,7 +35,19 @@
       "Read(//home/qingyan/data_collection/third_party/unitree_sdk2_python/example/g1/high_level/**)",
       "Read(//home/qingyan/data_collection/third_party/unitree_sdk2_python/unitree_sdk2py/g1/arm/**)",
       "Bash(sed -i 's|\\\\[TODO.md\\\\]\\(TODO.md\\)|[TODO.md]\\(../tracking/TODO.md\\)|' /home/qingyan/eagle/Unload/docs/design/DEV.md)",
-      "Bash(sed -i 's|\\\\[FEASIBILITY.md\\\\]\\(FEASIBILITY.md\\)|FEASIBILITY.md（同目录）|' /home/qingyan/eagle/Unload/docs/design/DEV.md)"
+      "Bash(sed -i 's|\\\\[FEASIBILITY.md\\\\]\\(FEASIBILITY.md\\)|FEASIBILITY.md（同目录）|' /home/qingyan/eagle/Unload/docs/design/DEV.md)",
+      "Bash(python tests/monitor.py)",
+      "Bash(conda info *)",
+      "Bash(python -c \"import pinocchio; print\\('pinocchio:', pinocchio.__version__\\)\")",
+      "Bash(python -c \"import casadi; print\\('casadi:', casadi.__version__\\)\")",
+      "Bash(python -c \"import mujoco; print\\('mujoco OK'\\)\")",
+      "Read(//home/qingyan/data_collection/third_party/**)",
+      "Read(//home/qingyan/**)",
+      "Bash(find /home/qingyan -name \"*.urdf\" -o -name \"g1_body*\" 2>/dev/null | grep -iv \".pyc\\\\|conda\\\\|miniconda\\\\|__pycache__\" | head -20)",
+      "Bash(find /home/qingyan -name \"*.urdf\" -o -name \"*.xml\" 2>/dev/null | grep -i \"g1\\\\|unitree\" | grep -iv \".pyc\\\\|conda\\\\|miniconda\\\\|__pycache__\" | head -20)",
+      "Bash(find /home/qingyan/data_collection -name \"*.urdf\" -o -name \"*.xml\" 2>/dev/null | head -20)",
+      "Read(//home/qingyan/data_collection/**)",
+      "Bash(ls /home/qingyan/data_collection/third_party/)"
     ],
     "additionalDirectories": [
       "/home/qingyan/eagle/document"
