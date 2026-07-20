@@ -21,19 +21,16 @@ export PYTHONPATH="${UNLOAD_ROOT}:${UNITREE_SDK2_PY}:${PYTHONPATH:-}"
 
 # 可选：指定 DDS 网卡（真机时取消注释并改成实际接口名）
 # export UNLOAD_NETWORK_INTERFACE="enxc0eac3621d0e"
-# export CYCLONEDDS_URI="file://${UNLOAD_ROOT}/tool/cyclonedds.xml"
+# export CYCLONEDDS_URI="file://${UNLOAD_ROOT}/tools/setup/cyclonedds.xml"
 
 # Pinocchio IK / MuJoCo 仿真：使用 conda env（系统 python 无 pinocchio）
 export UNLOAD_CONDA_ENV="${UNLOAD_CONDA_ENV:-lerobot}"
-
-# Python 路径：后续 lib/ 模块
-# （UNITREE_SDK2_PY 已在上方加入 PYTHONPATH）
 
 unload_env_ok() {
   if [[ -f "${CYCLONEDDS_HOME}/lib/libddsc.so" ]]; then
     echo "[Unload env] CYCLONEDDS_HOME=${CYCLONEDDS_HOME}"
   else
-    echo "[Unload env] 警告: CycloneDDS 未安装，请运行: bash ${UNLOAD_ROOT}/tool/setup_sdk.sh" >&2
+    echo "[Unload env] 警告: CycloneDDS 未安装，请运行: bash ${UNLOAD_ROOT}/tools/setup/setup_sdk.sh" >&2
   fi
 }
 

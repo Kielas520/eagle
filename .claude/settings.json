@@ -5,7 +5,33 @@
       "Read(//home/qingyan/.claude/**)",
       "Bash(git ls-tree *)",
       "Bash(git rm *)",
-      "Bash(git checkout *)"
+      "Bash(git checkout *)",
+      "Bash(cd /home/qingyan/eagle/Unload && cp document/*.md docs/ && ls docs/)",
+      "Bash(sed -i 's|```bash\\\\npython run/smoke_arm_hand.py|```bash\\\\npython app/smoke_arm_hand.py|g' DEV.md)",
+      "Bash(sed -i 's|python run/smoke_arm_hand.py|python app/smoke_arm_hand.py|g' DEV.md)",
+      "Bash(sed -i 's|python run/sim_ik_smoke.py|python app/sim_ik_smoke.py|g' DEV.md)",
+      "Bash(sed -i 's|`run/smoke_arm_hand.py`|`app/smoke_arm_hand.py`|g' DEV.md)",
+      "Bash(sed -i 's|`run/sim_ik_smoke.py`|`app/sim_ik_smoke.py`|g' DEV.md)",
+      "Bash(python tests/test_smoke.py)",
+      "Bash(python app/smoke_arm_hand.py)",
+      "Bash(mv setup_sdk.sh setup/)",
+      "Bash(mv verify_sdk.sh setup/)",
+      "Bash(mv cyclonedds.xml setup/)",
+      "Bash(mv teach_passive.py teach/)",
+      "Bash(mv teach_passive.sh teach/)",
+      "Bash(sed -i 's|tools/setup_sdk.sh|tools/setup/setup_sdk.sh|g' README.md docs/DEV.md docs/README.md docs/TODO.md)",
+      "Bash(sed -i 's|tools/verify_sdk.sh|tools/setup/verify_sdk.sh|g' README.md docs/DEV.md docs/README.md docs/TODO.md)",
+      "Bash(sed -i 's|tools/read_joints.sh|tools/teach/read_joints.sh|g' README.md docs/DEV.md docs/README.md docs/TODO.md)",
+      "Bash(sed -i 's|tools/read_joints.py|tools/teach/read_joints.py|g' README.md docs/DEV.md docs/README.md docs/TODO.md)",
+      "Bash(sed -i 's|tools/teach_passive.sh|tools/teach/teach_passive.sh|g' README.md docs/DEV.md docs/README.md docs/TODO.md)",
+      "Bash(bash -n tools/teach/teach_passive.sh)",
+      "Bash(bash -n tools/teach/read_joints.sh)",
+      "Bash(bash -n tools/setup/setup_sdk.sh)",
+      "Bash(bash -n tools/setup/verify_sdk.sh)",
+      "Bash(bash -n tools/teach/check_g1_connection.sh)"
+    ],
+    "additionalDirectories": [
+      "/home/qingyan/eagle/document"
     ]
   }
 }

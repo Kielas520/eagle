@@ -1,0 +1,23 @@
+[project]
+name = "unload"
+version = "0.1.0"
+description = "G1D + Dex3 下料工位 — 模块自包含架构"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+sim = [
+    "mujoco>=3.0",
+    "pinocchio>=3,<4",
+    "casadi>=3.6",
+]
+dev = [
+    "pytest>=7.0",
+]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.backends._legacy:_Backend"

@@ -10,7 +10,7 @@
 | 相机 | Azure Kinect | Azure Kinect（计划同部署） |
 | 工位 | 传送带前上料 | 传送带下半下料区 |
 
-文档：[DEV.md](document/DEV.md) · [FEASIBILITY.md](document/FEASIBILITY.md) · [TODO.md](document/TODO.md)
+文档：[DEV.md](docs/DEV.md) · [FEASIBILITY.md](docs/FEASIBILITY.md) · [TODO.md](docs/TODO.md)
 
 依赖：[`requirements.txt`](requirements.txt)（DDS 核心）· [`requirements-sim.txt`](requirements-sim.txt)（仿真额外）
 
@@ -24,15 +24,15 @@
 
 | 命令 | 干什么 | 什么时候用 | 会不会动机器人 |
 |------|--------|------------|----------------|
-| `bash tool/setup_sdk.sh` | 装 CycloneDDS、`cyclonedds==0.10.2`，挂好 `unitree_sdk2_python` 路径；可选 `INSTALL_SIM=1` 装 pinocchio/mujoco | **新机器第一次**，或依赖坏了重装 | 否 |
+| `bash tools/setup/setup_sdk.sh` | 装 CycloneDDS、`cyclonedds==0.10.2`，挂好 `unitree_sdk2_python` 路径；可选 `INSTALL_SIM=1` 装 pinocchio/mujoco | **新机器第一次**，或依赖坏了重装 | 否 |
 | `source env.sh` | 设置 `CYCLONEDDS_HOME`、`PYTHONPATH`（含 Unload + SDK） | **每次开新终端**跑 Unload 脚本前 | 否 |
-| `bash tool/verify_sdk.sh` | 检查能否 `import cyclonedds` / `unitree_sdk2py`，以及 pinocchio 是否可用 | 装完或换机器后确认环境 | 否 |
+| `bash tools/setup/verify_sdk.sh` | 检查能否 `import cyclonedds` / `unitree_sdk2py`，以及 pinocchio 是否可用 | 装完或换机器后确认环境 | 否 |
 | `pip install -r requirements.txt` | 只装 pip 包（已有 `CYCLONEDDS_HOME` 和 SDK 源码时） | 异地复现、不想跑完整 setup | 否 |
 
 ```bash
-bash ~/eagle/Unload/tool/setup_sdk.sh
+bash ~/eagle/Unload/tools/setup/setup_sdk.sh
 source ~/eagle/Unload/env.sh
-bash ~/eagle/Unload/tool/verify_sdk.sh
+bash ~/eagle/Unload/tools/setup/verify_sdk.sh
 ```
 
 ### 2. 仿真 / dry-run（推荐日常调试）
@@ -46,16 +46,16 @@ source ~/eagle/Unload/env.sh
 
 | 命令 | 干什么 | 什么时候用 | 会不会动机器人 |
 |------|--------|------------|----------------|
-| `python run/sim_ik_smoke.py` | **只测 IK + MoveP**（无窗口，只打日志） | 调 IK、改工作空间 | **否** |
-| `python run/sim_ik_smoke.py --viz` | 同上，并打开 **MuJoCo 窗口**看臂动（对齐 TRON2 的 RViz） | 日常仿真调试，看姿态 | **否** |
-| `python run/smoke_arm_hand.py` | **干跑完整流程**：只打印规划 | 看步骤对不对 | **否** |
-| `python run/smoke_arm_hand.py --sim --viz` | 内存仿真 + **MuJoCo 可视化**完整 smoke | 验证轨迹与手势 | **否** |
-| `python run/smoke_arm_hand.py --sim` | 仿真但不弹窗 | 无 DISPLAY 的机器 | **否** |
+| `python app/sim_ik_smoke.py` | **只测 IK + MoveP**（无窗口，只打日志） | 调 IK、改工作空间 | **否** |
+| `python app/sim_ik_smoke.py --viz` | 同上，并打开 **MuJoCo 窗口**看臂动（对齐 TRON2 的 RViz） | 日常仿真调试，看姿态 | **否** |
+| `python app/smoke_arm_hand.py` | **干跑完整流程**：只打印规划 | 看步骤对不对 | **否** |
+| `python app/smoke_arm_hand.py --sim --viz` | 内存仿真 + **MuJoCo 可视化**完整 smoke | 验证轨迹与手势 | **否** |
+| `python app/smoke_arm_hand.py --sim` | 仿真但不弹窗 | 无 DISPLAY 的机器 | **否** |
 
 ```bash
-python ~/eagle/Unload/run/sim_ik_smoke.py --viz         # 推荐：MuJoCo 看 MoveP
-python ~/eagle/Unload/run/smoke_arm_hand.py --sim --viz # 推荐：完整 smoke + 窗口
-python ~/eagle/Unload/run/smoke_arm_hand.py             # 干跑看步骤（无窗口）
+python ~/eagle/Unload/app/sim_ik_smoke.py --viz         # 推荐：MuJoCo 看 MoveP
+python ~/eagle/Unload/app/smoke_arm_hand.py --sim --viz # 推荐：完整 smoke + 窗口
+python ~/eagle/Unload/app/smoke_arm_hand.py             # 干跑看步骤（无窗口）
 ```
 
 > 可视化说明：与 TRON2 的 RViz 同类——**只刷新运动学姿态**（`mj_forward`），不跑全身动力学；模型用 `g1_body29_hand14.xml`，G1_23 腕 pitch/yaw 固定为 0。需本机有图形界面（`DISPLAY`）。
@@ -64,18 +64,18 @@ python ~/eagle/Unload/run/smoke_arm_hand.py             # 干跑看步骤（无�
 
 | 命令 | 干什么 | 什么时候用 | 会不会动机器人 |
 |------|--------|------------|----------------|
-| `bash tool/check_g1_connection.sh [网卡]` | **只读**订阅 `rt/lowstate`，确认 DDS 通、有心跳 | 上电后、`--yes` 之前 | **否**（只订阅） |
-| `bash tool/read_joints.sh --iface <网卡>` | **只读**臂+Dex3 关节；`--teach`/`--save` 写入原子动作 JSON（对齐 TRON2 示教） | 设计 home/via/place/grasp 点位 | **否** |
-| `python run/smoke_arm_hand.py --yes --iface <网卡>` | 向臂+Dex3 **真发**关节指令，跑同一套 smoke | 现场小幅度联调；**急停必须在旁** | **会** |
+| `bash tools/teach/check_g1_connection.sh [网卡]` | **只读**订阅 `rt/lowstate`，确认 DDS 通、有心跳 | 上电后、`--yes` 之前 | **否**（只订阅） |
+| `bash tools/teach/read_joints.sh --iface <网卡>` | **只读**臂+Dex3 关节；`--teach`/`--save` 写入原子动作 JSON（对齐 TRON2 示教） | 设计 home/via/place/grasp 点位 | **否** |
+| `python app/smoke_arm_hand.py --yes --iface <网卡>` | 向臂+Dex3 **真发**关节指令，跑同一套 smoke | 现场小幅度联调；**急停必须在旁** | **会** |
 
 ```bash
 # 把 enxXXXX 换成 G1 专用网卡名
-bash ~/eagle/Unload/tool/check_g1_connection.sh enxXXXX
-bash ~/eagle/Unload/tool/read_joints.sh --iface enxXXXX --teach   # 示教原子动作
-python ~/eagle/Unload/run/smoke_arm_hand.py --yes --iface enxXXXX
+bash ~/eagle/Unload/tools/teach/check_g1_connection.sh enxXXXX
+bash ~/eagle/Unload/tools/teach/read_joints.sh --iface enxXXXX --teach   # 示教原子动作
+python ~/eagle/Unload/app/smoke_arm_hand.py --yes --iface enxXXXX
 ```
 
-可选：`INSTALL_SIM=1 bash tool/setup_sdk.sh` — 在 conda 里装 pinocchio + mujoco（给 IK/仿真用），不发真机指令。
+可选：`INSTALL_SIM=1 bash tools/setup/setup_sdk.sh` — 在 conda 里装 pinocchio + mujoco（给 IK/仿真用），不发真机指令。
 
 ---
 
@@ -85,23 +85,23 @@ G1D **开机「调试模式」≠ 可拖动**。默认手臂发沉、会垂回�
 
 ```bash
 # 终端 1：被动示教（急停在旁，输入 yes）
-bash tool/teach_passive.sh --iface enxXXXX --yes
+bash tools/teach/teach_passive.sh --iface enxXXXX --yes
 
 # 终端 2：拖到位后保存
-bash tool/read_joints.sh --iface enxXXXX --save home
-bash tool/read_joints.sh --iface enxXXXX --teach   # 或交互录入多个点
+bash tools/teach/read_joints.sh --iface enxXXXX --save home
+bash tools/teach/read_joints.sh --iface enxXXXX --teach   # 或交互录入多个点
 ```
 
 也可直接：
 
 ```bash
 source ~/eagle/Unload/env.sh
-bash tool/read_joints.sh --iface enxXXXX --once           # 只看当前（不被动）
-bash tool/read_joints.sh --iface enxXXXX --save home
-bash tool/read_joints.sh --iface enxXXXX --teach
+bash tools/teach/read_joints.sh --iface enxXXXX --once           # 只看当前（不被动）
+bash tools/teach/read_joints.sh --iface enxXXXX --save home
+bash tools/teach/read_joints.sh --iface enxXXXX --teach
 ```
 
-写入 [`tool/unload_poses.json`](tool/unload_poses.json)。关节约定：`arm_q` 10 维（左5+右5），`dex3_*_q` 各 7 维。详见 [`tool/README.md`](tool/README.md)。
+写入 [`tools/teach/unload_poses.json`](tools/teach/unload_poses.json)。关节约定：`arm_q` 10 维（左5+右5），`dex3_*_q` 各 7 维。详见 [`docs/README.md`](docs/README.md)。
 
 ---
 
@@ -114,4 +114,4 @@ bash tool/read_joints.sh --iface enxXXXX --teach
 | `G1Arm.go_home()` | 回 home 关节 |
 | `Dex3Hand.open()` / `grasp_box()` / `release()` | 手张开 / 捏盒 / 松开 |
 
-模式：`dry_run`（默认）→ `--sim` → `--yes`（real）。详见 [document/DEV.md](document/DEV.md)、[run/README.md](run/README.md)。
+模式：`dry_run`（默认）→ `--sim` → `--yes`（real）。详见 [docs/DEV.md](docs/DEV.md)、[docs/README.md](docs/README.md)。
