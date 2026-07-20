@@ -60,12 +60,22 @@ def _msg(accid: str, title: str, data: dict | None = None) -> dict:
 
 
 def _recv_until(ws, expect: str, guid: str | None, timeout: float) -> dict | None:
+    from grasp_log import should_print_notify
+
     deadline = time.time() + timeout
     while time.time() < deadline:
-        raw = json.loads(ws.recv())
+        try:
+            raw = json.loads(ws.recv())
+        except Exception as exc:
+            # 超时/断连：留给上层重试或失败，不整进程崩掉
+            name = type(exc).__name__
+            if "Timeout" in name or "timeout" in str(exc).lower():
+                continue
+            raise
         if raw.get("title") == "notify_robot_info":
             st = (raw.get("data") or {}).get("status")
-            print(f"[notify] status={st}")
+            if should_print_notify(st):
+                print(f"[notify] status={st}")
             continue
         if raw.get("title") != expect:
             continue
@@ -124,9 +134,14 @@ def _check_xyz(arm: str, pos: list[float], limits: tuple) -> list[str]:
 
 
 def _send(ws, accid: str, title: str, data: dict, expect: str, timeout: float, do_send: bool) -> bool:
+    from grasp_log import is_verbose, summarize_cmd
+
     req = _msg(accid, title, data)
-    print(f"\n--- {title} ---")
-    print(json.dumps(req, indent=2, ensure_ascii=False))
+    if is_verbose():
+        print(f"\n--- {title} ---")
+        print(json.dumps(req, indent=2, ensure_ascii=False))
+    else:
+        print(summarize_cmd(title, data))
     if not do_send:
         print("[dry-run] 未发送")
         return True
@@ -288,6 +303,8 @@ class LocateVisionSession:
         boxes: list = []
         n = max(8, settle_frames)
         tracked = False
+        from grasp_log import is_verbose, vprint
+
         for i in range(n):
             cap = self.k4a.get_capture(timeout=2000)
             if cap is None or cap.color is None:
@@ -304,14 +321,14 @@ class LocateVisionSession:
                     self.worker, frame_rgb, self.text, self.mode, False, self.infer_scale
                 )
                 print(
-                    f"[vision] infer frame {i}: {len(boxes)} box(es), "
+                    f"[vision] infer: {len(boxes)} box(es), "
                     f"{(time.time() - t0) * 1000:.0f} ms"
                 )
                 if boxes and self.tracker is not None:
                     try:
                         self.tracker.reset(frame_bgr, boxes)
                         tracked = True
-                        print(f"[vision] {self.tracker_label} reset on {len(boxes)} box(es)")
+                        vprint(f"[vision] {self.tracker_label} reset on {len(boxes)} box(es)")
                     except Exception as exc:
                         print(f"[warn] tracker reset 失败，后续复用 VLM 框: {exc}")
                         tracked = False
@@ -321,13 +338,13 @@ class LocateVisionSession:
                     if upd:
                         boxes = upd
                         ms = getattr(self.tracker, "last_track_ms", 0.0)
-                        if i == 1 or i == n - 1:
+                        if is_verbose() and (i == 1 or i == n - 1):
                             print(
                                 f"[vision] {self.tracker_label} frame {i}: "
                                 f"{len(boxes)} box(es), {ms:.0f} ms"
                             )
                     else:
-                        print(f"[vision] {self.tracker_label} frame {i}: 丢失，复用上一框")
+                        vprint(f"[vision] {self.tracker_label} frame {i}: 丢失，复用上一框")
                         tracked = False
                 except Exception as exc:
                     print(f"[warn] tracker update 失败: {exc}")
@@ -335,7 +352,7 @@ class LocateVisionSession:
 
             self.last_boxes = list(boxes) if boxes else []
             if not boxes:
-                print(f"[vision] frame {i}: no box")
+                vprint(f"[vision] frame {i}: no box")
                 continue
             found: list[dict] = []
             for box in boxes:
@@ -357,10 +374,18 @@ class LocateVisionSession:
                 found.append({"cam_xyz": xyz, "area": area, "box": dict(box)})
             if found:
                 last = found
-                print(f"[vision] frame {i}: {len(found)} target(s) with depth")
-                for j, it in enumerate(found):
-                    x, y, z = it["cam_xyz"]
-                    print(f"  [{j}] cam=({x:.3f},{y:.3f},{z:.3f}) area={it['area']:.0f}")
+                vprint(f"[vision] frame {i}: {len(found)} target(s) with depth")
+                if is_verbose():
+                    for j, it in enumerate(found):
+                        x, y, z = it["cam_xyz"]
+                        print(f"  [{j}] cam=({x:.3f},{y:.3f},{z:.3f}) area={it['area']:.0f}")
+        if last:
+            print(f"[vision] {len(last)} target(s)")
+            for j, it in enumerate(last):
+                x, y, z = it["cam_xyz"]
+                print(f"  [{j}] cam=({x:.3f},{y:.3f},{z:.3f}) area={it['area']:.0f}")
+        else:
+            print("[vision] 0 target(s)")
         return last
 
     def close(self) -> None:
@@ -378,6 +403,7 @@ class GraspLiveOverlay:
         if not tkinter_available():
             raise RuntimeError("无 DISPLAY，无法开视觉窗口（可用 --no-show-vision）")
         self._font = load_cjk_font(16)
+        self._font_sm = load_cjk_font(14)
         self._viewer = TkLiveViewer(title, lambda: None, display_width)
         print(
             "[vision-ui] 已开窗口（绿框/黄OBB/青长边/品红短边）；"
@@ -389,6 +415,67 @@ class GraspLiveOverlay:
 
     def pump(self) -> None:
         self._viewer.pump_events()
+
+    def close(self) -> None:
+        try:
+            self._viewer.close()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _text_wh(draw, text: str, font) -> tuple[int, int]:
+        try:
+            b = draw.textbbox((0, 0), text, font=font)
+            return int(b[2] - b[0]), int(b[3] - b[1])
+        except Exception:
+            return max(8, 8 * len(text)), 16
+
+    @classmethod
+    def _draw_label(
+        cls,
+        draw,
+        x: int,
+        y: int,
+        text: str,
+        *,
+        font,
+        fill,
+        bg,
+        pad: int = 3,
+        max_x: int | None = None,
+    ) -> int:
+        """带底色单行文字；返回下一行 y。"""
+        tw, th = cls._text_wh(draw, text, font)
+        if max_x is not None and x + tw + 2 * pad > max_x:
+            while text and x + cls._text_wh(draw, text, font)[0] + 2 * pad > max_x:
+                text = text[:-1]
+            text = (text[:-3] + "...") if len(text) > 3 else text
+            tw, th = cls._text_wh(draw, text, font)
+        draw.rectangle(
+            (x, y, x + tw + 2 * pad, y + th + 2 * pad),
+            fill=bg,
+        )
+        draw.text((x + pad, y + pad), text, fill=fill, font=font)
+        return y + th + 2 * pad + 2
+
+    @staticmethod
+    def _wrap_skip(reason: str, max_chars: int = 36) -> list[str]:
+        """跳过原因折行。"""
+        r = str(reason).strip()
+        if r.startswith("预检不可达 "):
+            r = "不可达: " + r[len("预检不可达 ") :]
+        elif not r.upper().startswith("SKIP"):
+            r = "SKIP: " + r
+        parts: list[str] = []
+        for chunk in r.replace("；", ";").split(";"):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            while len(chunk) > max_chars:
+                parts.append(chunk[:max_chars])
+                chunk = chunk[max_chars:]
+            parts.append(chunk)
+        return parts[:4] or ["SKIP"]
 
     def show_scan(
         self,
@@ -423,9 +510,10 @@ class GraspLiveOverlay:
 
         img = frame_rgb.copy()
         draw = ImageDraw.Draw(img)
+        fw, fh = img.size
         draw.text(
             (10, 8),
-            "LIVE grasp | orange=ROI | yellow=OBB | green=ArUco | q=quit",
+            "LIVE | orange=ROI | red=SKIP | green=OK | q=quit",
             fill=(255, 220, 0),
             font=self._font,
         )
@@ -435,13 +523,9 @@ class GraspLiveOverlay:
             fill=(200, 200, 200),
             font=self._font,
         )
-        fw, fh = img.size
         draw_roi_overlay(draw, roi, font=self._font, frame_size=(fw, fh))
 
-        # 优先画有深度的 items；否则只画框
-        boxes = [it["box"] for it in items if it.get("box")]
-        if not boxes and hasattr(self, "_fallback_boxes"):
-            boxes = self._fallback_boxes
+        skip_summary: list[str] = []
 
         for it in items:
             box = it.get("box")
@@ -449,39 +533,29 @@ class GraspLiveOverlay:
                 continue
             x1, y1 = int(box["x1"]), int(box["y1"])
             x2, y2 = int(box["x2"]), int(box["y2"])
-            draw.rectangle((x1, y1, x2, y2), outline=(0, 255, 0), width=3)
-            xyz = it.get("cam_xyz")
-            if xyz is None and depth_mm is not None:
-                xyz = bbox_to_xyz_camera(
-                    box,
-                    depth_mm,
-                    fx,
-                    fy,
-                    cx,
-                    cy,
-                    depth_min=0.1,
-                    depth_max=5.0,
-                    roi_shrink=0.4,
-                    depth_percentile=10.0,
-                )
-            h = img.height
-            cy_px = min(h - 4, y2 + 4)
-            if xyz is None:
-                draw.text((x1, cy_px), "cam XYZ: n/a", fill=(255, 140, 0), font=self._font)
-            else:
-                line = f"cam ({xyz[0]:.3f},{xyz[1]:.3f},{xyz[2]:.3f})"
-                if R is not None and t is not None:
-                    base = cam_to_base(np.array(xyz), R, t) + np.array(
-                        offset, dtype=np.float64
-                    )
-                    line += f"  base ({base[0]:.3f},{base[1]:.3f},{base[2]:.3f})"
-                if it.get("yaw_deg") is not None:
-                    line += f"  yaw={it['yaw_deg']:.1f}°"
-                draw.text((x1, cy_px), line, fill=(0, 255, 255), font=self._font)
-                cpx, cpy = box_center(box)
-                r = 5
-                draw.ellipse((cpx - r, cpy - r, cpx + r, cpy + r), fill=(255, 255, 0))
+            skip_reason = it.get("skip_reason")
+            outline = (255, 64, 64) if skip_reason else (0, 255, 0)
+            draw.rectangle(
+                (x1, y1, x2, y2),
+                outline=outline,
+                width=4 if skip_reason else 3,
+            )
 
+            if skip_reason:
+                self._draw_label(
+                    draw,
+                    x1 + 2,
+                    y1 + 2,
+                    "SKIP",
+                    font=self._font_sm,
+                    fill=(255, 255, 255),
+                    bg=(180, 0, 0),
+                    pad=2,
+                )
+                skip_summary.append(str(skip_reason))
+
+            yaw_est = None
+            aruco_est = None
             if use_box_yaw and depth_mm is not None:
                 import numpy as _np
 
@@ -523,19 +597,111 @@ class GraspLiveOverlay:
                         cy=cy,
                         R=R,
                         t=t,
-                        font=self._font,
+                        font=None,
                     )
                 if aruco_est is not None:
-                    draw_aruco_yaw_overlay(draw, aruco_est, font=self._font)
+                    draw_aruco_yaw_overlay(draw, aruco_est, font=self._font_sm)
+
+            xyz = it.get("cam_xyz")
+            if xyz is None and depth_mm is not None:
+                xyz = bbox_to_xyz_camera(
+                    box,
+                    depth_mm,
+                    fx,
+                    fy,
+                    cx,
+                    cy,
+                    depth_min=0.1,
+                    depth_max=5.0,
+                    roi_shrink=0.4,
+                    depth_percentile=10.0,
+                )
+
+            line_y = min(fh - 8, y2 + 6)
+            max_x = fw - 8
+            if xyz is None:
+                line_y = self._draw_label(
+                    draw,
+                    x1,
+                    line_y,
+                    "cam XYZ: n/a",
+                    font=self._font_sm,
+                    fill=(255, 200, 120),
+                    bg=(40, 40, 40),
+                    max_x=max_x,
+                )
+            else:
+                base_s = ""
+                if R is not None and t is not None:
+                    base = cam_to_base(np.array(xyz), R, t) + np.array(
+                        offset, dtype=np.float64
+                    )
+                    base_s = f"  base({base[0]:.2f},{base[1]:.2f},{base[2]:.2f})"
+                line_y = self._draw_label(
+                    draw,
+                    x1,
+                    line_y,
+                    f"cam({xyz[0]:.2f},{xyz[1]:.2f},{xyz[2]:.2f}){base_s}",
+                    font=self._font_sm,
+                    fill=(180, 255, 255),
+                    bg=(20, 40, 50),
+                    max_x=max_x,
+                )
+                cpx, cpy = box_center(box)
+                r = 5
+                draw.ellipse((cpx - r, cpy - r, cpx + r, cpy + r), fill=(255, 255, 0))
+
+            yaw_deg = it.get("yaw_deg")
+            if yaw_deg is None and yaw_est is not None:
+                yaw_deg = float(np.degrees(yaw_est.yaw_rad))
+            if yaw_deg is not None or (yaw_est is not None and yaw_est.length_m > 0):
+                bits = []
+                if yaw_deg is not None:
+                    bits.append(f"yaw={float(yaw_deg):.1f}°")
+                if yaw_est is not None:
+                    bits.append(f"L={yaw_est.length_m:.2f} W={yaw_est.width_m:.2f}")
+                line_y = self._draw_label(
+                    draw,
+                    x1,
+                    line_y,
+                    "  ".join(bits),
+                    font=self._font_sm,
+                    fill=(255, 230, 120),
+                    bg=(50, 40, 10),
+                    max_x=max_x,
+                )
+
+            if skip_reason:
+                for part in self._wrap_skip(str(skip_reason)):
+                    line_y = self._draw_label(
+                        draw,
+                        x1,
+                        line_y,
+                        part,
+                        font=self._font_sm,
+                        fill=(255, 230, 230),
+                        bg=(140, 0, 0),
+                        max_x=max_x,
+                    )
+
+        if skip_summary:
+            n = min(len(skip_summary), 3)
+            y0 = fh - 10 - 18 * n
+            draw.rectangle((0, max(0, y0 - 6), fw, fh), fill=(30, 0, 0))
+            for i, reason in enumerate(skip_summary[:3]):
+                line = f"[{i}] {reason}"
+                if len(line) > 70:
+                    line = line[:67] + "..."
+                draw.text(
+                    (8, y0 + i * 18),
+                    line,
+                    fill=(255, 180, 180),
+                    font=self._font_sm,
+                )
 
         self._viewer.show(img)
         self._viewer.pump_events()
 
-    def close(self) -> None:
-        try:
-            self._viewer.close()
-        except Exception:
-            pass
 
 
 def detect_objects_cam_xyz(
@@ -616,16 +782,20 @@ def _items_with_box_yaw(
     min_aspect: float = 1.15,
     frame_bgr=None,
     aruco_cfg: dict | None = None,
-) -> list[dict]:
-    """估计 yaw；失败或长宽比不合理的目标剔除。有 ArUco 时优先用码朝向。"""
+) -> tuple[list[dict], list[dict]]:
+    """估计 yaw。返回 (可抓取, 跳过[带 skip_reason])。"""
     from grasp_approach import grasp_quat_for_approach_dir
     from box_yaw_estimate import estimate_box_long_edge_yaw, fuse_aruco_into_box_yaw
 
     out: list[dict] = []
+    skipped: list[dict] = []
     for i, it in enumerate(items):
         box = it.get("box")
         if not box:
             print(f"[skip] 目标{i} 无检测框，无法估 yaw")
+            d = dict(it)
+            d["skip_reason"] = "无检测框,无法估yaw"
+            skipped.append(d)
             continue
         depth_est = estimate_box_long_edge_yaw(
             box,
@@ -651,6 +821,9 @@ def _items_with_box_yaw(
         )
         if est is None:
             print(f"[skip] 目标{i} yaw 估计失败（深度/顶面点不足，且无 ArUco）")
+            d = dict(it)
+            d["skip_reason"] = "yaw失败(深度/顶面不足且无ArUco)"
+            skipped.append(d)
             continue
         if aruco is not None:
             print(
@@ -666,6 +839,9 @@ def _items_with_box_yaw(
                 f"[skip] 目标{i} L/W={est.length_m:.3f}/{est.width_m:.3f} "
                 f"不像扁盒子，跳过 yaw 抓取"
             )
+            d = dict(it)
+            d["skip_reason"] = f"L/W={est.length_m:.2f}/{est.width_m:.2f}不像扁盒"
+            skipped.append(d)
             continue
         gq = grasp_quat_for_approach_dir(grasp_q_base, est.long_axis_xy.tolist())
         yaw_deg = float(np.degrees(est.yaw_rad))
@@ -682,7 +858,7 @@ def _items_with_box_yaw(
         merged["length_m"] = float(est.length_m)
         merged["width_m"] = float(est.width_m)
         out.append(merged)
-    return out
+    return out, skipped
 
 
 def run_vision_preview(
@@ -779,12 +955,15 @@ def run_vision_preview(
                 print(f"[preview] infer {len(boxes)} box(es) in {(time.time()-t0)*1000:.0f} ms")
                 if roi_n is not None:
                     as_items = [{"box": b} for b in boxes]
-                    kept, dropped = filter_items_by_roi(
+                    kept, dropped_items = filter_items_by_roi(
                         as_items, roi, frame_w=w, frame_h=h
                     )
                     boxes = [it["box"] for it in kept]
-                    if dropped:
-                        print(f"[preview] ROI 过滤掉 {dropped} 个目标，保留 {len(boxes)}")
+                    if dropped_items:
+                        print(
+                            f"[preview] ROI 过滤掉 {len(dropped_items)} 个目标，"
+                            f"保留 {len(boxes)}"
+                        )
                 if tracker is not None and boxes:
                     try:
                         tracker.reset(frame_bgr, boxes)
@@ -1007,6 +1186,18 @@ def parse_args() -> argparse.Namespace:
         default=defaults.get("right_z_min"),
         help="右臂 base Z 下限(米)，低于则钳位；默认来自 grasp_params.approach.right_z_min_m",
     )
+    p.add_argument(
+        "--right-x-max-practical-m",
+        type=float,
+        default=defaults.get("right_x_max_practical_m"),
+        help="实用前伸上限(米)；识别后超此不伸臂，null/省略则用参数文件",
+    )
+    p.add_argument(
+        "--right-xy-max-practical-m",
+        type=float,
+        default=defaults.get("right_xy_max_practical_m"),
+        help="实用平面距上限(米)；默认不启用",
+    )
     p.add_argument("--mock-xyz-base", default=defaults.get("mock_xyz_base"))
     p.add_argument(
         "--y-first",
@@ -1025,6 +1216,12 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=float(defaults.get("movep_reach_eps_m", 0.035)),
         help="MoveP 到位判定误差(米)；未到位则不闭爪并跳过",
+    )
+    p.add_argument(
+        "--grasp-best-effort-remain-m",
+        type=float,
+        default=float(defaults.get("grasp_best_effort_remain_m", 0.05)),
+        help="抓取段硬不可达时：剩余≤该值(米)仍就地闭爪；0=关闭",
     )
     p.add_argument(
         "--use-box-yaw",
@@ -1146,7 +1343,17 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument("--yes", action="store_true", help="真机发送（默认不发）")
     p.add_argument("--dry-run", action="store_true", help="强制只打印")
+    p.add_argument(
+        "--verbose",
+        action=argparse.BooleanOptionalAction,
+        default=bool(defaults.get("log_verbose", False)),
+        help="打满量日志（含 request JSON、notify、逐帧视觉）；默认精简",
+    )
     args = p.parse_args(remaining)
+
+    from grasp_log import set_verbose
+
+    set_verbose(bool(args.verbose))
 
     if args.movej_time is not None:
         t = float(args.movej_time)
@@ -1192,6 +1399,8 @@ def parse_args() -> argparse.Namespace:
         print("[vision] ROI off")
     args.params = pre_args.params
     print(f"[params] {Path(args.params).resolve()}")
+    if not args.verbose:
+        print("[log] 精简模式（路点/到位/skip）；完整 JSON 用 --verbose")
     return args
 
 
@@ -1363,7 +1572,10 @@ def main() -> int:
         )
         return not live_ui.should_quit()
 
+    last_items_ui: list[dict] = []
+
     def scan_planned():
+        nonlocal last_items_ui
         if mock_queue is not None:
             bases = list(mock_queue)
             cams = [None] * len(bases)
@@ -1403,29 +1615,39 @@ def main() -> int:
                     settle_frames=args.settle_frames,
                     tracker_cfg=getattr(args, "tracker", None),
                 )
+            items_ui_skip: list[dict] = []
             if items:
                 from vision_roi import filter_items_by_roi
 
                 fw = fh = None
                 if vision_sess is not None and vision_sess.last_frame_bgr is not None:
                     fh, fw = vision_sess.last_frame_bgr.shape[:2]
-                kept, dropped = filter_items_by_roi(
+                kept, roi_dropped = filter_items_by_roi(
                     items,
                     getattr(args, "vision_roi", None),
                     frame_w=fw,
                     frame_h=fh,
                 )
-                if dropped:
-                    print(f"[roi] 过滤掉 {dropped} 个 ROI 外目标，保留 {len(kept)}")
+                if roi_dropped:
+                    print(
+                        f"[roi] 过滤掉 {len(roi_dropped)} 个 ROI 外目标，"
+                        f"保留 {len(kept)}"
+                    )
                 items = kept
-            if not items:
+                items_ui_skip = list(roi_dropped)
+            if not items and not items_ui_skip:
                 _refresh_vision_ui([], status="no target")
                 return []
+            if not items:
+                last_items_ui = list(items_ui_skip)
+                _refresh_vision_ui(last_items_ui, status="all outside ROI")
+                return []
+            yaw_skipped: list[dict] = []
             if args.use_box_yaw or args.use_close_box_yaw:
                 if vision_sess is None or vision_sess.last_depth is None:
                     print("[error] use_box_yaw 需要 Kinect 深度帧", file=sys.stderr)
                     return []
-                items = _items_with_box_yaw(
+                items, yaw_skipped = _items_with_box_yaw(
                     items,
                     depth_mm=vision_sess.last_depth,
                     fx=vision_sess.fx,
@@ -1439,12 +1661,12 @@ def main() -> int:
                     aruco_cfg=getattr(args, "aruco_yaw", None),
                 )
                 if not items:
-                    _refresh_vision_ui([], status="yaw fail / skipped")
+                    last_items_ui = list(items_ui_skip) + yaw_skipped
+                    _refresh_vision_ui(last_items_ui, status="yaw fail / all skipped")
                     return []
-            items_ui = list(items)
+            items_ui = list(items) + yaw_skipped + items_ui_skip
             if not args.loop:
                 items = [max(items, key=lambda d: d["area"])]
-                items_ui = list(items)
             bases = []
             cams = []
             areas = []
@@ -1471,6 +1693,7 @@ def main() -> int:
                     f"[handeye] cam {tuple(round(float(x), 4) for x in cam)} → "
                     f"base {tuple(round(float(x), 4) for x in base)}"
                 )
+        skip_by_idx: dict[int, str] = {}
         planned = plan_and_rank_targets(
             bases,
             offset=offset,
@@ -1486,7 +1709,21 @@ def main() -> int:
             yaw_degs=yaw_degs,
             lengths=lengths,
             widths=widths,
+            skip_reasons_by_index=skip_by_idx,
         )
+        if mock_queue is None and skip_by_idx:
+            for idx, reason in skip_by_idx.items():
+                if 0 <= idx < len(items):
+                    items[idx]["skip_reason"] = reason
+        from grasp_reach import filter_reachable_targets
+
+        planned = filter_reachable_targets(
+            planned,
+            args=args,
+            items=items if mock_queue is None else None,
+        )
+        if mock_queue is None:
+            items_ui = list(items) + yaw_skipped + items_ui_skip
         for i, pt in enumerate(planned):
             extra = ""
             if pt.yaw_deg is not None:
@@ -1494,9 +1731,15 @@ def main() -> int:
             if pt.length_m > 1e-6:
                 extra += f"  L={pt.length_m:.3f} W={pt.width_m:.3f}"
             print(f"[rank] #{i} dist={pt.dist_xy:.3f} xyz={pt.xyz}{extra}")
+        n_skip = (
+            sum(1 for it in items_ui if it.get("skip_reason"))
+            if mock_queue is None
+            else 0
+        )
+        last_items_ui = list(items_ui) if mock_queue is None else []
         if not _refresh_vision_ui(
-            items_ui if mock_queue is None else [],
-            status=f"n={len(planned)} planned",
+            last_items_ui,
+            status=f"ok={len(planned)} skip={n_skip}",
         ):
             raise KeyboardInterrupt
         return planned
@@ -1594,15 +1837,22 @@ def main() -> int:
             for pt in batch:
                 q_grasp = pt.grasp_quat if pt.grasp_quat is not None else grasp_q
                 yaw_note = f"  yaw={pt.yaw_deg:.1f}°" if pt.yaw_deg is not None else ""
-                quat_note = (
-                    f"align={grasp_q}  grasp={q_grasp}"
-                    if pt.grasp_quat is not None
-                    else f"quat={q_grasp}"
-                )
+                xyz_r = [round(float(x), 3) for x in pt.xyz]
+                from grasp_log import is_verbose
+
+                if is_verbose():
+                    quat_note = (
+                        f" align={grasp_q} grasp={q_grasp}"
+                        if pt.grasp_quat is not None
+                        else f" quat={q_grasp}"
+                    )
+                else:
+                    quat_note = " yaw_quat" if pt.grasp_quat is not None else " home_quat"
                 print(
-                    f"\n[grasp] #{grasp_n + 1} xyz={pt.xyz} dist={pt.dist_xy:.3f} "
+                    f"\n[grasp] #{grasp_n + 1} xyz={xyz_r} dist={pt.dist_xy:.3f}"
                     f"{quat_note}{yaw_note}"
                 )
+                skip_buf: list[str] = []
                 rc = execute_one_grasp(
                     ws=ws,
                     args=args,
@@ -1625,9 +1875,37 @@ def main() -> int:
                     lateral_dir=pt.lateral_dir,
                     length_m=pt.length_m,
                     width_m=pt.width_m,
+                    skip_reason_out=skip_buf,
                 )
                 if rc == 4:
-                    print("[skip] 已跳过本目标 → 尝试下一个；若无下一个则等待重新识别")
+                    why = skip_buf[0] if skip_buf else "执行跳过"
+                    print(
+                        f"[skip] 已跳过本目标 ({why}) → 尝试下一个；"
+                        f"若无下一个则等待重新识别"
+                    )
+                    if live_ui is not None and last_items_ui:
+                        ui = [dict(it) for it in last_items_ui]
+                        raw = pt.base_raw
+                        marked = False
+                        for it in ui:
+                            if it.get("skip_reason"):
+                                continue
+                            cam = it.get("cam_xyz")
+                            if cam is None or R is None or t is None:
+                                continue
+                            b = cam_to_base(np.array(cam), R, t)
+                            if sum(
+                                (float(b[k]) - float(raw[k])) ** 2 for k in range(3)
+                            ) < 0.02**2:
+                                it["skip_reason"] = why
+                                marked = True
+                                break
+                        if not marked:
+                            for it in ui:
+                                if not it.get("skip_reason"):
+                                    it["skip_reason"] = why
+                                    break
+                        _refresh_vision_ui(ui, status=f"SKIP: {why[:60]}")
                     continue
                 if rc != 0:
                     return rc

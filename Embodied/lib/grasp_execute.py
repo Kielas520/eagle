@@ -46,6 +46,7 @@ def execute_one_grasp(
     grasp_q_final: list[float] | None = None,
     length_m: float = 0.0,
     width_m: float = 0.0,
+    skip_reason_out: list | None = None,
 ) -> int:
     """成功 0；运动失败 2；超限/未到位跳过 4（跳过时尽量不留在半途）。
 
@@ -53,6 +54,7 @@ def execute_one_grasp(
     grasp_q_final：若给定，转爪及之后路点使用（box yaw 模式）。
     approach_dir：盒子 yaw 时传长边方向（沿长边逼近以抓短边）。
     length_m / width_m：close_box_yaw 时传盒体尺寸。
+    skip_reason_out：跳过时写入一条原因（画面叠加用）。
     """
     from grasp_approach import (
         build_close_box_yaw_waypoints,
@@ -62,6 +64,15 @@ def execute_one_grasp(
     )
     from grasp_params import close_opening_pct, movep_duration
     from grasp_targets import format_limit_errors
+
+    def _note_skip(msg: str) -> None:
+        line = msg if msg.startswith("[") else f"[skip] {msg}"
+        print(line)
+        if skip_reason_out is not None:
+            skip_reason_out.clear()
+            skip_reason_out.append(
+                msg.replace("[skip] ", "", 1) if msg.startswith("[skip] ") else msg
+            )
 
     title_movej = titles["movej"]
     title_movej_resp = titles["movej_resp"]
@@ -122,6 +133,8 @@ def execute_one_grasp(
         want_quat: list[float] | None = None,
         quat_eps_deg: float | None = None,
         min_wait_s: float = 0.0,
+        soft_fail: bool = False,
+        wait_s: float | None = None,
     ) -> bool:
         """等位置到位；若给定 want_quat，还要等姿态转够（原地转 yaw 必须用）。"""
         tol = float(reach_eps if eps is None else eps)
@@ -133,8 +146,8 @@ def execute_one_grasp(
         if not do_send or ws is None or fetch_tcp_fn is None:
             return True
         t0 = time.time()
-        # 额外留裕量；原地转爪时 min_wait 逼近完整 MoveP 时长，避免位置已满足就提前开下一段
-        deadline = t0 + max(float(min_wait_s), float(movep_duration(args, label))) + 1.5
+        span = float(wait_s) if wait_s is not None else float(movep_duration(args, label))
+        deadline = t0 + max(float(min_wait_s), span) + 1.5
         last = None
         last_q = None
         while time.time() < deadline:
@@ -150,7 +163,6 @@ def execute_one_grasp(
             elapsed = time.time() - t0
             pos_ok = err <= tol
             quat_ok = want_quat is None or q_err <= q_tol
-            # 原地转爪：至少等到规划时长大半，再认姿态
             time_ok = elapsed >= float(min_wait_s)
             if pos_ok and quat_ok and time_ok:
                 if want_quat is not None:
@@ -164,15 +176,34 @@ def execute_one_grasp(
             time.sleep(0.12)
         q_msg = ""
         if want_quat is not None and last_q is not None and len(last_q) == 4:
-            q_msg = (
-                f" quat_err={_quat_ang_err_deg(last_q, want_quat):.1f}°"
-                f"(eps={q_tol}°) want={want_quat} now_q={last_q}"
-            )
+            from grasp_log import is_verbose
+
+            q_msg = f" quat_err={_quat_ang_err_deg(last_q, want_quat):.1f}°(eps={q_tol}°)"
+            if is_verbose():
+                q_msg += f" want={want_quat} now_q={last_q}"
+        tag = "[warn]" if soft_fail else "[skip]"
+        tail = " → 尝试降级" if soft_fail else " → 不闭爪，回 home，抓下一个"
+        want_r = [round(float(x), 3) for x in want]
+        last_r = [round(float(x), 3) for x in last] if last is not None else None
         print(
-            f"[skip] {label} 未到位（可能 MoveP 空成功/不可达/转爪未完），"
-            f"目标={want} 实际={last} eps={tol}m{q_msg} → 不闭爪，回 home，抓下一个"
+            f"{tag} {label} 未到位 "
+            f"want={want_r} now={last_r} eps={tol}m{q_msg}{tail}"
         )
         return False
+
+    def _send_movep(xyz: list[float], quat: list[float], t_mp: float, label: str) -> bool:
+        pos14 = list(left_p) + list(left_q) + list(xyz) + list(quat)
+        xyz_r = [round(float(x), 3) for x in xyz]
+        print(f"[plan] MoveP → {label} xyz={xyz_r}  t={t_mp:.1f}s")
+        return send_fn(
+            ws,
+            args.accid,
+            title_movep,
+            {"time": t_mp, "pos": pos14},
+            title_movep_resp,
+            args.timeout,
+            do_send,
+        )
 
     # 目标点本身再检一次（任一轴超限 → 完全不动作）
     reasons = format_limit_errors(
@@ -182,9 +213,13 @@ def execute_one_grasp(
         ws_right=ws_right,
     )
     if reasons:
-        print(
-            f"[skip] 抓取目标超限，右手不动作  "
-            f"xyz=[{target_xyz[0]:+.4f},{target_xyz[1]:+.4f},{target_xyz[2]:+.4f}]"
+        short = "; ".join(
+            r.strip().lstrip("· ").replace("RIGHT ", "") for r in reasons
+        )
+        _note_skip(
+            f"抓取目标超限 "
+            f"xyz=[{target_xyz[0]:+.3f},{target_xyz[1]:+.3f},{target_xyz[2]:+.3f}] "
+            f"{short}"
         )
         for r in reasons:
             print(f"       · {r}")
@@ -193,10 +228,10 @@ def execute_one_grasp(
     if do_send and ws is not None and fetch_tcp_fn is not None:
         tcp_r = fetch_tcp_fn(ws, args.accid, args.timeout)
         right_cur = list(tcp_r["right_position"])
-        print(f"[approach] RIGHT now xyz={right_cur}")
+        print(f"[approach] RIGHT now xyz={[round(float(x), 3) for x in right_cur]}")
     else:
         right_cur = [float(target_xyz[0]) - 0.05, 0.0, float(target_xyz[2])]
-        print(f"[approach] RIGHT dry-run assume xyz={right_cur}")
+        print(f"[approach] RIGHT dry-run assume xyz={[round(float(x), 3) for x in right_cur]}")
 
     use_box_yaw = (
         approach_dir is not None
@@ -345,7 +380,7 @@ def execute_one_grasp(
                 grasp_q_final = q_aligned
 
     if bool(args.y_first) and (use_box_yaw or use_close_box_yaw) and len(tagged) < 2:
-        print("[skip] box-yaw / close-box-yaw 路点过少，为安全跳过本目标、不动作")
+        _note_skip("box-yaw/close 路点过少，安全跳过")
         return 4
     if (
         bool(args.y_first)
@@ -354,10 +389,7 @@ def execute_one_grasp(
         > float(getattr(args, "approach_y_eps", 0.02))
         and len(tagged) < 2
     ):
-        print(
-            "[skip] 需要先 Y 再 X 逼近但只规划了 "
-            f"{len(tagged)} 段，为安全跳过本目标、不动作"
-        )
+        _note_skip(f"Y/X 逼近路点过少({len(tagged)}段)，安全跳过")
         return 4
 
     for label, xyz, _uy in tagged:
@@ -368,6 +400,10 @@ def execute_one_grasp(
             ws_right=ws_right,
         )
         if wp_reasons:
+            short = "; ".join(
+                r.strip().lstrip("· ").replace("RIGHT ", "") for r in wp_reasons
+            )
+            _note_skip(f"路点超限 [{label}] {short}")
             print(f"[skip] 路点 {label} 超限，右手不动作  xyz={xyz}")
             for r in wp_reasons:
                 print(f"       · {r}")
@@ -388,82 +424,309 @@ def execute_one_grasp(
     if do_send:
         time.sleep(0.8)
 
+    def _tcp_xyz() -> list[float]:
+        if do_send and fetch_tcp_fn is not None and ws is not None:
+            return list(fetch_tcp_fn(ws, args.accid, args.timeout)["right_position"])
+        return list(right_cur)
+
+    def _xyz_err(a: list[float], b: list[float]) -> float:
+        return max(
+            abs(float(a[0]) - float(b[0])),
+            abs(float(a[1]) - float(b[1])),
+            abs(float(a[2]) - float(b[2])),
+        )
+
+    def _align_yz_keep_x(
+        label: str,
+        xyz: list[float],
+        quat: list[float],
+        t_mp: float,
+        *,
+        note: str,
+    ) -> bool:
+        """小步漂移后常卡在错误 Y/Z；先保当前 X 把 YZ 拉回目标线再继续推。"""
+        cur = _tcp_xyz()
+        yz = [float(cur[0]), float(xyz[1]), float(xyz[2])]
+        if _xyz_err(cur, yz) <= 0.01:
+            return True
+        t_yz = max(0.9, 0.6 * float(t_mp))
+        print(
+            f"[approach] {label} {note} 纠 YZ 保 X "
+            f"{[round(x, 3) for x in cur]} → {[round(x, 3) for x in yz]}"
+        )
+        if not _send_movep(yz, list(quat), t_yz, f"{label} {note}-yz"):
+            return False
+        time.sleep(max(0.15, t_yz - 0.05))
+        after = _tcp_xyz()
+        ok = _xyz_err(after, yz) <= reach_eps * 1.5
+        print(
+            f"[approach] {label} {note} 纠YZ "
+            f"{'OK' if ok else '弱'} now={[round(x, 3) for x in after]}"
+        )
+        return ok
+
+    def _step_along_xyz(
+        label: str,
+        xyz: list[float],
+        quat: list[float],
+        t_mp: float,
+        *,
+        note: str,
+        step_m: float = 0.03,
+        yz_retry: bool = True,
+    ) -> bool:
+        """沿当前→目标分段 MoveP（约 step_m/段）。卡住时先纠 YZ 再试。"""
+        t_step = max(0.9, 0.55 * float(t_mp))
+        max_steps = 12
+        did_yz = False
+        for i in range(max_steps):
+            cur = _tcp_xyz()
+            if _xyz_err(cur, xyz) <= reach_eps:
+                print(
+                    f"[approach] {label} {note} 分段到位 "
+                    f"err={_xyz_err(cur, xyz):.3f}m now={[round(x, 3) for x in cur]}"
+                )
+                return True
+            dx = float(xyz[0]) - float(cur[0])
+            dy = float(xyz[1]) - float(cur[1])
+            dz = float(xyz[2]) - float(cur[2])
+            dist = (dx * dx + dy * dy + dz * dz) ** 0.5
+            if dist < 1e-6:
+                return True
+            frac = min(1.0, float(step_m) / dist)
+            nxt = [
+                float(cur[0]) + frac * dx,
+                float(cur[1]) + frac * dy,
+                float(cur[2]) + frac * dz,
+            ]
+            print(
+                f"[approach] {label} {note} 分段[{i+1}] "
+                f"→ {[round(x, 3) for x in nxt]}  remain={dist*100:.1f}cm"
+            )
+            if not _send_movep(nxt, list(quat), t_step, f"{label} {note}[{i+1}]"):
+                return False
+            time.sleep(max(0.15, t_step - 0.05))
+            after = _tcp_xyz()
+            progressed = _xyz_err(cur, after)
+            if progressed < 0.008 and frac < 1.0:
+                print(
+                    f"[approach] {label} {note} 分段无进展 "
+                    f"(Δ={progressed*100:.1f}cm) → 停在 {[round(x, 3) for x in after]}"
+                )
+                if yz_retry and not did_yz:
+                    did_yz = True
+                    _align_yz_keep_x(label, xyz, quat, t_mp, note=note)
+                    continue
+                return _xyz_err(_tcp_xyz(), xyz) <= reach_eps
+            if frac >= 1.0 - 1e-9:
+                return _wait_reach(
+                    f"{label} {note}",
+                    xyz,
+                    eps=reach_eps,
+                    soft_fail=True,
+                    wait_s=0.4,
+                )
+        return _xyz_err(_tcp_xyz(), xyz) <= reach_eps
+
+    def _best_effort_grasp(label: str, xyz: list[float]) -> bool:
+        """抓取段硬不可达时：剩余够近则就地闭爪，避免整目标跳过。"""
+        if "grasp" not in label:
+            return False
+        accept = float(getattr(args, "grasp_best_effort_remain_m", 0.05))
+        if accept <= 0:
+            return False
+        cur = _tcp_xyz()
+        remain = _xyz_err(cur, xyz)
+        if remain > accept:
+            return False
+        print(
+            f"[approach] {label} 尽力抓取：remain={remain*100:.1f}cm "
+            f"≤ {accept*100:.0f}cm，就地闭爪 "
+            f"now={[round(x, 3) for x in cur]} want={[round(x, 3) for x in xyz]}"
+        )
+        return True
+
+    def _reach_xyz_with_quat(
+        label: str,
+        xyz: list[float],
+        quat: list[float],
+        t_mp: float,
+        *,
+        note: str = "",
+        allow_home_fallback: bool = True,
+    ) -> bool:
+        """指定 quat 到位；失败则 settle / 小步 / 纠YZ / home+转爪；grasp 可尽力闭爪。"""
+        tag = note or "pos"
+        if not _send_movep(xyz, list(quat), t_mp, f"{label} {tag}"):
+            return _best_effort_grasp(label, xyz)
+        time.sleep(0.3)
+        if _wait_reach(
+            f"{label} {tag}",
+            xyz,
+            eps=reach_eps,
+            soft_fail=True,
+            wait_s=t_mp,
+        ):
+            return True
+        t_retry = max(float(t_mp) * 1.4, 2.0)
+        print(f"[approach] {label} 未到位，加长 settle time={t_retry:.1f}s")
+        if not _send_movep(xyz, list(quat), t_retry, f"{label} settle"):
+            return _best_effort_grasp(label, xyz)
+        time.sleep(max(0.2, t_retry - 0.05))
+        if _wait_reach(
+            f"{label} settle",
+            xyz,
+            eps=reach_eps * 1.2,
+            soft_fail=True,
+            wait_s=0.8,
+        ):
+            return True
+        print(f"[approach] {label} 降级：沿路径小步推进 (step≈3cm, quat={tag})")
+        if _step_along_xyz(label, xyz, list(quat), t_mp, note=f"step-{tag}"):
+            return True
+
+        # 卡死前再纠一次 YZ，然后 home 小步
+        _align_yz_keep_x(label, xyz, list(quat), t_mp, note="pre-home")
+
+        using_yaw = (
+            allow_home_fallback
+            and grasp_q_final is not None
+            and abs(float(quat[0]) - float(grasp_q[0]))
+            + abs(float(quat[1]) - float(grasp_q[1]))
+            + abs(float(quat[2]) - float(grasp_q[2]))
+            + abs(float(quat[3]) - float(grasp_q[3]))
+            > 1e-3
+        )
+        if using_yaw:
+            print(
+                f"[approach] {label} yaw 小步仍不可达，降级为 "
+                f"MoveP(home 分段到位) → MoveP(原地转爪)"
+            )
+            if _step_along_xyz(
+                label, xyz, list(grasp_q), t_mp, note="step-home", step_m=0.035
+            ):
+                t_yaw = max(
+                    float(getattr(args, "time_movep_rotate_yaw", t_mp)),
+                    2.0,
+                )
+                print(f"[plan] MoveP → {label} rotate-in-place 使用 yaw quat")
+                if _send_movep(xyz, list(quat), t_yaw, f"{label} rotate-in-place"):
+                    time.sleep(max(0.0, t_yaw - 0.05))
+                    if _wait_reach(
+                        f"{label} rotate-in-place",
+                        xyz,
+                        eps=reach_eps,
+                        want_quat=list(quat),
+                        soft_fail=True,
+                        wait_s=0.5,
+                    ):
+                        return True
+            else:
+                _align_yz_keep_x(label, xyz, list(grasp_q), t_mp, note="home-yz")
+                if _send_movep(xyz, list(grasp_q), t_retry, f"{label} home-direct"):
+                    time.sleep(max(0.2, t_retry - 0.05))
+                    if _wait_reach(
+                        f"{label} home-direct",
+                        xyz,
+                        eps=reach_eps,
+                        soft_fail=True,
+                        wait_s=0.8,
+                    ):
+                        t_yaw = max(
+                            float(getattr(args, "time_movep_rotate_yaw", t_mp)),
+                            2.0,
+                        )
+                        print(f"[plan] MoveP → {label} rotate-in-place 使用 yaw quat")
+                        if _send_movep(
+                            xyz, list(quat), t_yaw, f"{label} rotate-in-place"
+                        ):
+                            time.sleep(max(0.0, t_yaw - 0.05))
+                            if _wait_reach(
+                                f"{label} rotate-in-place",
+                                xyz,
+                                eps=reach_eps,
+                                want_quat=list(quat),
+                                soft_fail=True,
+                                wait_s=0.5,
+                            ):
+                                return True
+
+        return _best_effort_grasp(label, xyz)
+
+    def _reach_xyz_with_home(label: str, xyz: list[float], t_mp: float) -> bool:
+        return _reach_xyz_with_quat(
+            label,
+            xyz,
+            list(grasp_q),
+            t_mp,
+            note="pos(home)",
+            allow_home_fallback=False,
+        )
+
+    def _reach_move_rotate(label: str, xyz: list[float], q_yaw: list[float]) -> bool:
+        """边走边转到位；未到位则 settle 再试一次（不再降级为先到位再转爪）。"""
+        t_mp = movep_duration(args, label)
+        eps = reach_eps * 1.5
+        print(f"[plan] MoveP → {label} 使用 yaw quat")
+        if not _send_movep(xyz, list(q_yaw), t_mp, label):
+            return False
+        settle = max(0.0, float(t_mp) - 0.05)
+        print(f"[approach] {label} 等待边走边转 ≥{settle:.2f}s")
+        time.sleep(settle)
+        if _wait_reach(
+            label,
+            xyz,
+            eps=eps,
+            want_quat=list(q_yaw),
+            soft_fail=True,
+            wait_s=0.8,
+        ):
+            return True
+
+        t_retry = max(float(t_mp), 2.0)
+        print(f"[approach] {label} 未到位，settle 再试 time={t_retry}s")
+        if not _send_movep(xyz, list(q_yaw), t_retry, label + " settle"):
+            return False
+        time.sleep(max(0.0, t_retry - 0.05))
+        return _wait_reach(
+            label + " settle",
+            xyz,
+            eps=eps,
+            want_quat=list(q_yaw),
+            soft_fail=False,
+            wait_s=0.5,
+        )
+
     moved = False
     for label, xyz, use_yaw in tagged:
-        t_mp = movep_duration(args, label)
         q_mp = grasp_q_final if (use_yaw and grasp_q_final is not None) else grasp_q
-        is_rotate = "rotate" in label
-        if use_yaw and grasp_q_final is not None:
-            print(f"[plan] MoveP → {label} 使用 yaw quat={[round(x, 4) for x in q_mp]}")
-        else:
-            print(f"[plan] MoveP → {label} 使用 home quat")
-        pos14 = list(left_p) + list(left_q) + list(xyz) + list(q_mp)
-        print(f"[plan] MoveP → {label} xyz={xyz}  time={t_mp}s")
-        ok = send_fn(
-            ws,
-            args.accid,
-            title_movep,
-            {"time": t_mp, "pos": pos14},
-            title_movep_resp,
-            args.timeout,
-            do_send,
+        is_move_rotate = "move+rotate" in label or (
+            "rotate" in label and use_yaw and grasp_q_final is not None
         )
-        if do_send and not ok:
-            if moved:
-                _retreat_home()
-            return 2
-        moved = True
         if do_send:
-            # 原地转爪：不能只看 XYZ（上一拍已到位会立刻通过），必须等满时长 + 校验 quat
-            if is_rotate:
-                settle = max(0.0, float(t_mp) - 0.05)
-                print(
-                    f"[approach] {label} 等待转爪完成 ≥{settle:.2f}s "
-                    f"(避免位置已满足就开下一段打断姿态)"
-                )
-                time.sleep(settle)
-                eps = reach_eps * 1.5
-                ok_pose = _wait_reach(
-                    label,
-                    xyz,
-                    eps=eps,
-                    want_quat=list(q_mp),
-                    min_wait_s=0.0,
-                )
-                if not ok_pose:
-                    # 再发一次同姿态慢速 settle，给 IK/跟踪补完角度
-                    t_retry = max(float(t_mp), 2.0)
-                    print(
-                        f"[approach] {label} 姿态未到位，再发 settle MoveP "
-                        f"time={t_retry}s"
-                    )
-                    ok = send_fn(
-                        ws,
-                        args.accid,
-                        title_movep,
-                        {"time": t_retry, "pos": pos14},
-                        title_movep_resp,
-                        args.timeout,
-                        do_send,
-                    )
-                    if not ok:
-                        _retreat_home()
-                        return 2
-                    time.sleep(max(0.0, t_retry - 0.05))
-                    if not _wait_reach(
-                        label + " settle",
-                        xyz,
-                        eps=eps,
-                        want_quat=list(q_mp),
-                        min_wait_s=0.0,
-                    ):
-                        _retreat_home()
-                        return 4
-            else:
-                time.sleep(0.3)
-                if not _wait_reach(label, xyz, eps=reach_eps):
+            if is_move_rotate and grasp_q_final is not None:
+                ok_leg = _reach_move_rotate(label, xyz, list(q_mp))
+                moved = True
+                if not ok_leg:
+                    _note_skip(f"路点未到位 [{label}] (边走边转失败)")
                     _retreat_home()
                     return 4
+            else:
+                t_mp = movep_duration(args, label)
+                q_show = "yaw" if use_yaw and grasp_q_final is not None else "home"
+                print(f"[plan] MoveP → {label} 使用 {q_show} quat")
+                moved = True
+                if not _reach_xyz_with_quat(
+                    label, xyz, list(q_mp), t_mp, note=q_show
+                ):
+                    _note_skip(f"路点未到位 [{label}] (小步/home降级仍失败)")
+                    _retreat_home()
+                    return 4
+        else:
+            t_mp = movep_duration(args, label)
+            q_show = "yaw" if use_yaw and grasp_q_final is not None else "home"
+            print(f"[plan] MoveP → {label} 使用 {q_show} quat  time={t_mp}s (dry-run)")
+            moved = True
 
     print("[plan] claw close")
     ok = send_fn(

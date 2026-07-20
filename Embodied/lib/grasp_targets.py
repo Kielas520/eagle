@@ -63,6 +63,7 @@ def plan_and_rank_targets(
     yaw_degs: Sequence[float | None] | None = None,
     lengths: Sequence[float] | None = None,
     widths: Sequence[float] | None = None,
+    skip_reasons_by_index: dict[int, str] | None = None,
 ) -> list[PlannedTarget]:
     """偏置后检查：X/Y/Z 任一超限 → 打印并跳过（右手不动作）。"""
     out: list[PlannedTarget] = []
@@ -80,6 +81,9 @@ def plan_and_rank_targets(
             ws_right=ws_right,
         )
         if reasons:
+            short = "; ".join(
+                r.strip().lstrip("· ").replace("RIGHT ", "") for r in reasons
+            )
             print(
                 f"[skip] 目标{i} 识别超限，右手不动作  "
                 f"xyz=[{target[0]:+.4f},{target[1]:+.4f},{target[2]:+.4f}]  "
@@ -87,6 +91,8 @@ def plan_and_rank_targets(
             )
             for r in reasons:
                 print(f"       · {r}")
+            if skip_reasons_by_index is not None:
+                skip_reasons_by_index[i] = f"目标超限 {short}"
             continue
 
         if sort_by == "base_x":

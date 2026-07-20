@@ -180,15 +180,7 @@ def build_y_rotate_long_waypoints(
     long_standoff_m: float = 0.05,
     enabled: bool = True,
 ) -> list[tuple[str, list[float], bool]]:
-    """盒子 yaw 逼近（抓短边 = 沿长边方向推入）：
-
-    1) Y-move to face：保持当前 X，沿 Y 移到「x=当前X」与「过目标点的长边直线」的交点
-       （不是物体的 Y！）；home quat
-    2) rotate yaw：在交点原地转爪，朝向沿长边指向物体；yaw quat
-    3) pre-approach / grasp：沿该朝向（长边）推入目标，不是沿 base +X；yaw quat
-
-    返回 [(label, xyz, use_yaw_quat), ...]
-    """
+    """盒子 yaw 逼近：到交点边走边转，再沿长边推入。"""
     tx, ty, tz = (float(target_xyz[0]), float(target_xyz[1]), float(target_xyz[2]))
     cx, cy, cz = (
         float(right_cur_xyz[0]),
@@ -237,20 +229,14 @@ def build_y_rotate_long_waypoints(
     def _far(a: list[float], b: list[float], eps: float = 0.015) -> bool:
         return math.hypot(a[0] - b[0], a[1] - b[1]) > eps or abs(a[2] - b[2]) > eps
 
-    # 1) 沿 Y 到交点（保持 X）
-    if _far([cx, cy, cz], face, eps=y_eps):
-        out.append(("Y-to-long-line (keep X)", list(face), False))
-        rotate_at = list(face)
+    # 1) 到交点边走边转；已在交点则仅原地转
+    rotate_at = list(face)
+    if _far([cx, cy, cz], face, eps=y_eps) or _far([cx, cy, cz], face, eps=0.01):
+        out.append(("move+rotate yaw (to long line)", list(face), True))
     else:
-        rotate_at = list(face)
-        # 已在交点附近，仍先到 face（含 Z）
-        if _far([cx, cy, cz], face, eps=0.01):
-            out.append(("Y-to-long-line (keep X)", list(face), False))
+        out.append(("rotate yaw (face long)", list(face), True))
 
-    # 2) 原地转爪，朝向沿长边指向物体
-    out.append(("rotate yaw (face long)", list(rotate_at), True))
-
-    # 3) 沿长边：仅当 standoff>0 时插入 pre，再 grasp
+    # 2) 沿长边：仅当 standoff>0 时插入 pre，再 grasp
     s_face = (face[0] - tx) * lx + (face[1] - ty) * ly
     if (
         standoff > 1e-6
@@ -339,21 +325,7 @@ def build_close_box_yaw_waypoints(
     y_eps: float = 0.02,
     enabled: bool = True,
 ) -> list[tuple[str, list[float], bool]]:
-    """close_box_yaw 逼近（box_yaw 优化版）：
-
-    Phase 1 — 约束矩形求交：
-      以物体中心为原点、边长 = length_m * rect_multiplier 的轴对齐正方形，
-      沿 base X 方向朝 baseLink(原点) 移动，与矩形边界求交 → wp1 (home quat)。
-
-    Phase 2 — 同矩形边缘上的 box_yaw 流程：
-      1) 过物体中心的长边直线与 wp1 所在矩形边缘求交 → wp2 (home quat)
-      2) 沿 base Y 从 wp1 平移到 wp2
-      3) 原地转 yaw (yaw quat)
-      4) 可选 pre-approach
-      5) 沿长边逼近；最终点见 final_along_approach_with_inset
-
-    返回 [(label, xyz, use_yaw_quat), ...]
-    """
+    """close_box_yaw：约束矩形求 wp2 后，边走边转到 wp2，再沿长边抓取。"""
     tx, ty, tz = (float(target_xyz[0]), float(target_xyz[1]), float(target_xyz[2]))
     cx, cy, cz = (
         float(right_cur_xyz[0]),
@@ -430,20 +402,12 @@ def build_close_box_yaw_waypoints(
 
     standoff = max(0.0, float(long_standoff_m))
 
-    # ── 组装路点 ──
-    if _far_xy([cx, cy, cz], wp1, eps=y_eps):
-        out.append(("Y-to-rect (keep X)", list(wp1), False))
-        rotate_at = list(wp1)
+    # ── 组装：当前 → wp2（边走边转）→ pre/grasp ──
+    if _far_xy([cx, cy, cz], wp2, eps=0.01):
+        out.append(("move+rotate yaw (to long line)", list(wp2), True))
     else:
-        rotate_at = list(wp1)
-        if _far_xy([cx, cy, cz], wp1, eps=0.01):
-            out.append(("Y-to-rect (keep X)", list(wp1), False))
-
-    if _far_xy(rotate_at, wp2, eps=0.01):
-        out.append(("Y-align on rect (keep X)", list(wp2), False))
-        rotate_at = list(wp2)
-
-    out.append(("rotate yaw (face long)", list(rotate_at), True))
+        out.append(("rotate yaw (face long)", list(wp2), True))
+    rotate_at = list(wp2)
 
     if standoff > 1e-6:
         pre_xyz = [

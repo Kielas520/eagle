@@ -94,9 +94,19 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "approach_y_eps": float(approach.get("y_eps_m", 0.02)),
         "x_standoff_m": float(approach.get("x_standoff_m", 0.0)),
         "movep_reach_eps_m": float(approach.get("movep_reach_eps_m", 0.035)),
+        "grasp_best_effort_remain_m": float(
+            approach.get("grasp_best_effort_remain_m", 0.05)
+        ),
         "movep_quat_eps_deg": float(approach.get("movep_quat_eps_deg", 12.0)),
+
         "use_box_yaw": bool(approach.get("use_box_yaw", False)),
         "use_close_box_yaw": bool(approach.get("use_close_box_yaw", False)),
+        "yaw_max_grasp_deg": (
+            None
+            if approach.get("yaw_max_grasp_deg") is None
+            or approach.get("yaw_max_grasp_deg") == ""
+            else float(approach.get("yaw_max_grasp_deg"))
+        ),
         "approach_limit_m": float(approach.get("approach_limit_m", 0.0)),
         "grasp_along_inset_ratio": float(approach.get("grasp_along_inset_ratio", 0.25)),
         "grasp_along_inset_m": (
@@ -111,6 +121,18 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
             None
             if approach.get("right_z_min_m") is None
             else float(approach.get("right_z_min_m"))
+        ),
+        "right_x_max_practical_m": (
+            None
+            if approach.get("right_x_max_practical_m") is None
+            or approach.get("right_x_max_practical_m") == ""
+            else float(approach.get("right_x_max_practical_m"))
+        ),
+        "right_xy_max_practical_m": (
+            None
+            if approach.get("right_xy_max_practical_m") is None
+            or approach.get("right_xy_max_practical_m") == ""
+            else float(approach.get("right_xy_max_practical_m"))
         ),
         "skip_home": bool(flags.get("skip_home", False)),
         "skip_return_home": bool(flags.get("skip_return_home", False)),
@@ -139,6 +161,9 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
     out["exit_when_empty"] = bool(loop.get("exit_when_empty", False))
     mg = loop.get("max_grasps")
     out["max_grasps"] = None if mg is None or mg == "" else int(mg)
+
+    # 顶层 log.verbose；默认精简（不打 request JSON / notify UNKNOW）
+    out["log_verbose"] = bool((cfg.get("log") or {}).get("verbose", False))
 
     he = cfg.get("handeye_json")
     if he:
@@ -195,8 +220,8 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
 
 
 def movep_duration(args: Any, label: str) -> float:
-    if "rotate yaw" in label:
-        # 原地转爪比平移更吃时长；单独可配，默认比 Y 对齐更慢
+    if "rotate yaw" in label or "move+rotate yaw" in label:
+        # 转爪 / 边走边转：单独可配，默认比 Y 对齐更慢
         dedicated = getattr(args, "time_movep_rotate_yaw", None)
         if dedicated is not None:
             return float(dedicated)

@@ -455,9 +455,14 @@ def draw_box_yaw_overlay(
         draw.line((a[0], a[1], b[0], b[1]), fill=(255, 0, 180), width=3)
         draw.ellipse((b[0] - 4, b[1] - 4, b[0] + 4, b[1] + 4), fill=(255, 0, 180))
 
+    if font is None:
+        return
     yaw_deg = float(np.degrees(est.yaw_rad))
     label = (
         f"long yaw={yaw_deg:.1f}° [{est.yaw_source}]  "
         f"L={est.length_m:.2f}m W={est.width_m:.2f}m  n={est.n_points}"
     )
-    draw.text((x1, max(4, y1 - 18)), label, fill=(255, 220, 0), font=font)
+    # 画在框下方，避免与框上方 SKIP 徽章重叠
+    y2 = float(box.get("y2", y1 + 20))
+    x1i, y2i = int(x1), int(y2)
+    draw.text((x1i, y2i + 4), label, fill=(255, 220, 0), font=font)

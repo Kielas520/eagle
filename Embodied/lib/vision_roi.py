@@ -80,25 +80,29 @@ def filter_items_by_roi(
     *,
     frame_w: int | None = None,
     frame_h: int | None = None,
-) -> tuple[list[dict], int]:
-    """按框中心过滤；返回 (保留列表, 丢弃数)。roi 未启用则原样返回。"""
+) -> tuple[list[dict], list[dict]]:
+    """按框中心过滤；返回 (保留, 丢弃[带 skip_reason])。roi 未启用则原样返回。"""
     nroi = normalize_roi(roi)
     if nroi is None:
-        return list(items), 0
+        return list(items), []
     if frame_w and frame_h:
         nroi = scale_roi_to_frame(nroi, int(frame_w), int(frame_h))
     kept: list[dict] = []
-    dropped = 0
+    dropped: list[dict] = []
     for it in items:
         box = it.get("box")
         if not box:
-            dropped += 1
+            d = dict(it)
+            d["skip_reason"] = "无检测框"
+            dropped.append(d)
             continue
         cu, cv = box_center_xy(box)
         if point_in_roi(cu, cv, nroi):
             kept.append(it)
         else:
-            dropped += 1
+            d = dict(it)
+            d["skip_reason"] = "ROI外(框中心不在橙框内)"
+            dropped.append(d)
     return kept, dropped
 
 

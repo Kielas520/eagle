@@ -65,12 +65,21 @@ def _msg(accid: str, title: str, data: dict | None = None) -> dict:
 
 
 def _recv_until(ws, expect: str, guid: str | None, timeout: float) -> dict | None:
+    from grasp_log import should_print_notify
+
     deadline = time.time() + timeout
     while time.time() < deadline:
-        raw = json.loads(ws.recv())
+        try:
+            raw = json.loads(ws.recv())
+        except Exception as exc:
+            name = type(exc).__name__
+            if "Timeout" in name or "timeout" in str(exc).lower():
+                continue
+            raise
         if raw.get("title") == "notify_robot_info":
             st = (raw.get("data") or {}).get("status")
-            print(f"[notify] status={st}")
+            if should_print_notify(st):
+                print(f"[notify] status={st}")
             continue
         if raw.get("title") != expect:
             continue
@@ -129,9 +138,14 @@ def _check_xyz(arm: str, pos: list[float], limits: tuple) -> list[str]:
 
 
 def _send(ws, accid: str, title: str, data: dict, expect: str, timeout: float, do_send: bool) -> bool:
+    from grasp_log import is_verbose, summarize_cmd
+
     req = _msg(accid, title, data)
-    print(f"\n--- {title} ---")
-    print(json.dumps(req, indent=2, ensure_ascii=False))
+    if is_verbose():
+        print(f"\n--- {title} ---")
+        print(json.dumps(req, indent=2, ensure_ascii=False))
+    else:
+        print(summarize_cmd(title, data))
     if not do_send:
         print("[dry-run] 未发送")
         return True
@@ -516,7 +530,17 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument("--yes", action="store_true", help="真机发送（默认不发）")
     p.add_argument("--dry-run", action="store_true", help="强制只打印")
+    p.add_argument(
+        "--verbose",
+        action=argparse.BooleanOptionalAction,
+        default=bool(defaults.get("log_verbose", False)),
+        help="打满量日志；默认精简",
+    )
     args = p.parse_args(remaining)
+
+    from grasp_log import set_verbose
+
+    set_verbose(bool(args.verbose))
 
     if args.movej_time is not None:
         t = float(args.movej_time)
