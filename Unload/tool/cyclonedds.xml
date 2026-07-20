@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Unload DDS 配置模板：将 NetworkInterface name 改为 G1 专用网卡 -->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <General>
+      <NetworkInterface name="auto" priority="default" multicast="default"/>
+    </General>
+  </Domain>
+</CycloneDDS>

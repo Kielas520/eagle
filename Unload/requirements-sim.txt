@@ -1,0 +1,22 @@
+# Unload 仿真 / MoveP IK 额外依赖
+# 先装核心: pip install -r requirements.txt
+#
+# Pinocchio 必须 conda-forge（pip 版通常无 CasADi 绑定，IK 不可用）:
+#   conda activate lerobot   # 或新建 unload 环境
+#   conda install -c conda-forge "pinocchio>=3.0.0,<4.0.0"
+#   pip install -r requirements-sim.txt
+#
+# 一键（本机脚本）:
+#   INSTALL_SIM=1 bash tool/setup_sdk.sh
+
+-r requirements.txt
+
+mujoco>=3.0.0
+loguru>=0.7.0
+msgpack>=1.0.0
+msgpack-numpy>=0.4.8
+
+# 可选：HuggingFace LeRobot G1 teleop / EnvHub
+#   git clone https://github.com/huggingface/lerobot.git
+#   pip install -e '.[unitree_g1]'
+# 文档: https://huggingface.co/docs/lerobot/en/unitree_g1

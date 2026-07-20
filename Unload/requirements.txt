@@ -1,0 +1,34 @@
+# Unload（G1D + Dex3 下料）— 核心 Python 依赖
+# Python >= 3.8（推荐 3.10）
+#
+# 异地复现（最小闭环 / DDS）：
+#   1. 编译 CycloneDDS 0.10.x，设置 CYCLONEDDS_HOME（见 tool/setup_sdk.sh）
+#   2. pip install -r requirements.txt
+#   3. 克隆 unitree_sdk2_python，并 source env.sh（PYTHONPATH）
+#   4. bash tool/verify_sdk.sh
+#
+# 仿真 / Pinocchio IK 另见 requirements-sim.txt（pinocchio 必须用 conda-forge）
+
+# ── DDS（版本锁定，勿升级）────────────────────────
+cyclonedds==0.10.2
+
+# ── 数值 / 几何 ───────────────────────────────────
+numpy>=1.20.0,<2.3
+opencv-python>=4.5.0
+
+# ── 配置与日志 ────────────────────────────────────
+pyyaml>=5.4.0
+rich>=12.0.0
+
+# ── 下列包不由本文件安装，需单独处理 ───────────────
+# unitree_sdk2py:
+#   git clone https://github.com/unitreerobotics/unitree_sdk2_python.git
+#   然后 source Unload/env.sh（将仓库加入 PYTHONPATH）
+#   或: pip install -e <path>/unitree_sdk2_python
+#
+# CycloneDDS C 库 (CYCLONEDDS_HOME):
+#   git clone -b releases/0.10.x https://github.com/eclipse-cyclonedds/cyclonedds.git
+#   cmake + install → 见 tool/setup_sdk.sh
+#
+# 手眼 / Kinect（Phase 2，按需）:
+#   pyk4a、open3d 等随视觉脚本再加，勿与上料 Embodied 混装冲突
