@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git fetch *)",
+      "Bash(xargs git log --oneline -1)",
+      "Bash(git ls-tree *)",
+      "Bash(grep '.py$')",
+      "Bash(git show *)",
+      "Read(//tmp/**)",
+      "Bash(python3 -c \"import ast; ast.parse\\(open\\('/home/qingyan/eagle/Embodied/lib/grasp/approach.py'\\).read\\(\\)\\)\")",
+      "Bash(python3 -c \"import ast; ast.parse\\(open\\('/home/qingyan/eagle/Embodied/lib/grasp/approach.py'\\).read\\(\\)\\); print\\('approach.py OK'\\)\")",
+      "Bash(python -c ' *)"
+    ],
+    "additionalDirectories": [
+      "/tmp"
+    ]
+  }
+}

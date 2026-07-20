@@ -1621,6 +1621,7 @@ def main() -> int:
                     f"[handeye] cam {tuple(round(float(x), 4) for x in cam)} → "
                     f"base {tuple(round(float(x), 4) for x in base)}"
                 )
+        skip_by_idx: dict[int, str] = {}
         planned = plan_and_rank_targets(
             bases,
             offset=offset,
@@ -1636,7 +1637,11 @@ def main() -> int:
             yaw_degs=yaw_degs,
             lengths=lengths,
             widths=widths,
+            skip_reasons_by_index=skip_by_idx,
         )
+        # 识别排序后预检：超实用极限 / |yaw|过大 → 不伸臂
+        from lib.grasp.grasp_reach import filter_reachable_targets
+        planned = filter_reachable_targets(planned, args=args, items=items_ui)
         for i, pt in enumerate(planned):
             extra = ""
             if pt.yaw_deg is not None:
@@ -1765,6 +1770,7 @@ def main() -> int:
                     f"{quat_note}{yaw_note}"
                 )
                 print("[loop] 开始抓取动作 → 完成后将重新识别")
+                skip_reason: list[str] = []
                 rc = execute_one_grasp(
                     ws=ws,
                     args=args,
@@ -1787,6 +1793,7 @@ def main() -> int:
                     lateral_dir=pt.lateral_dir,
                     length_m=pt.length_m,
                     width_m=pt.width_m,
+                    skip_reason_out=skip_reason,
                 )
                 if rc == 4:
                     print("[skip] 已跳过本目标 → 重新识别")
