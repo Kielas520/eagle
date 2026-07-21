@@ -94,6 +94,8 @@
     "_comment_grasp_along_inset_m": "绝对深入(米)，优先于 ratio。例 0.02=深入2cm；null=用 ratio。想少深入就减小此值或加大 approach_limit_m",
     "close_rect_multiplier": 3.5,
     "_comment_close_rect_multiplier": "close_box_yaw约束矩形边长倍率",
+    "yaw_positive_scale": 1.8,
+    "_comment_yaw_positive_scale": "邪门参数：yaw>0 时把角度乘这个倍率再算 quat。1.0=不改；>1=转更多。仅 use_box_yaw/use_close_box_yaw 生效",
     "right_x_max_practical_m": 0.69,
     "_comment_right_x_max_practical_m": "实用前伸极限(米)；null=不检查",
     "right_xy_max_practical_m": null,

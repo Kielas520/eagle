@@ -370,7 +370,10 @@ def execute_one_grasp(
             dx = float(target_xyz[0]) - float(rot_xyz[0])
             dy = float(target_xyz[1]) - float(rot_xyz[1])
             if math.hypot(dx, dy) > 1e-4:
-                q_aligned = grasp_quat_for_approach_dir(grasp_q, [dx, dy])
+                q_aligned = grasp_quat_for_approach_dir(
+                    grasp_q, [dx, dy],
+                    positive_scale=float(getattr(args, "yaw_positive_scale", 1.0)),
+                )
                 dang = _quat_ang_err_deg(grasp_q_final, q_aligned)
                 if dang > 1.0:
                     print(

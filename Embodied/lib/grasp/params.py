@@ -128,6 +128,7 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
             else float(approach.get("grasp_along_inset_m"))
         ),
         "close_rect_multiplier": float(approach.get("close_rect_multiplier", 2.0)),
+        "yaw_positive_scale": float(approach.get("yaw_positive_scale", 1.0)),
         "grasp_offset_base": offset_s,
         "right_z_min": (
             None

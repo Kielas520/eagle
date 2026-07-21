@@ -116,19 +116,29 @@ def quat_rotate_z_wxyz(q: list[float], angle_rad: float) -> list[float]:
 def grasp_quat_for_approach_dir(
     base_quat_wxyz: list[float],
     approach_xy: list[float] | tuple[float, float],
+    *,
+    positive_scale: float = 1.0,
 ) -> list[float]:
-    """默认 quat 对应沿 base +X 逼近；绕 Z 转到 approach_xy（水平）。"""
+    """默认 quat 对应沿 base +X 逼近；绕 Z 转到 approach_xy（水平）。
+
+    positive_scale: 邪门参数。ang>0 时把角度乘这个倍率再转，补偿转向不足。
+    1.0=不改；>1=转更多。仅 use_box_yaw / use_close_box_yaw 生效。
+    """
     sa = _unit_xy(approach_xy)
     ang = math.atan2(sa[1], sa[0])
+    if ang > 0 and positive_scale != 1.0:
+        ang = ang * float(positive_scale)
     return quat_rotate_z_wxyz(base_quat_wxyz, ang)
 
 
 def grasp_quat_for_short_side(
     base_quat_wxyz: list[float],
     short_axis_xy: list[float] | tuple[float, float],
+    *,
+    positive_scale: float = 1.0,
 ) -> list[float]:
     """兼容旧名：历史上把 short 当逼近轴；现请优先用 grasp_quat_for_approach_dir。"""
-    return grasp_quat_for_approach_dir(base_quat_wxyz, short_axis_xy)
+    return grasp_quat_for_approach_dir(base_quat_wxyz, short_axis_xy, positive_scale=positive_scale)
 
 
 def final_along_approach_with_inset(

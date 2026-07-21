@@ -619,7 +619,10 @@ class GraspLiveOverlay:
                     )
                     line += f"  base ({base[0]:.3f},{base[1]:.3f},{base[2]:.3f})"
                 if it.get("yaw_deg") is not None:
-                    line += f"  yaw={it['yaw_deg']:.1f}°"
+                    yd = it.get("yaw_deg_scaled", it["yaw_deg"])
+                    line += f"  yaw={yd:.1f}°"
+                    if it.get("yaw_deg_scaled") is not None and it["yaw_deg_scaled"] != it["yaw_deg"]:
+                        line += f"(raw={it['yaw_deg']:.1f}°)"
                 draw.text((x1, cy_px), line, fill=(0, 255, 255), font=self._font)
                 cpx, cpy = box_center(box)
                 r = 5
@@ -760,6 +763,7 @@ def _items_with_box_yaw(
     min_aspect: float = 1.15,
     frame_bgr=None,
     aruco_cfg: dict | None = None,
+    yaw_positive_scale: float = 1.0,
 ) -> list[dict]:
     """估计 yaw；失败或长宽比不合理的目标剔除。有 ArUco 时优先用码朝向。"""
     from lib.grasp.approach import grasp_quat_for_approach_dir
@@ -811,17 +815,25 @@ def _items_with_box_yaw(
                 f"不像扁盒子，跳过 yaw 抓取"
             )
             continue
-        gq = grasp_quat_for_approach_dir(grasp_q_base, est.long_axis_xy.tolist())
+        gq = grasp_quat_for_approach_dir(
+            grasp_q_base, est.long_axis_xy.tolist(),
+            positive_scale=yaw_positive_scale,
+        )
         yaw_deg = float(np.degrees(est.yaw_rad))
+        yaw_deg_scaled = yaw_deg
+        if yaw_positive_scale != 1.0 and est.yaw_rad > 0:
+            yaw_deg_scaled = yaw_deg * yaw_positive_scale
         print(
             f"[yaw] long={yaw_deg:.1f}°  L={est.length_m:.3f} W={est.width_m:.3f}  "
             f"n={est.n_points}  {est.method}  approach=long(抓短边)"
+            + (f"  scaled={yaw_deg_scaled:.1f}° ({yaw_positive_scale:.2f}x)" if yaw_positive_scale != 1.0 and est.yaw_rad > 0 else "")
         )
         merged = dict(it)
         merged["grasp_quat"] = gq
         merged["approach_dir"] = est.long_axis_xy.tolist()
         merged["lateral_dir"] = est.short_axis_xy.tolist()
         merged["yaw_deg"] = yaw_deg
+        merged["yaw_deg_scaled"] = yaw_deg_scaled
         merged["yaw_method"] = est.method
         merged["length_m"] = float(est.length_m)
         merged["width_m"] = float(est.width_m)
@@ -1587,6 +1599,7 @@ def main() -> int:
                     grasp_q_base=grasp_q,
                     frame_bgr=vision_sess.last_frame_bgr,
                     aruco_cfg=getattr(args, "aruco_yaw", None),
+                    yaw_positive_scale=float(getattr(args, "yaw_positive_scale", 1.0)),
                 )
                 if not items:
                     _refresh_vision_ui([], status="yaw fail / skipped")
