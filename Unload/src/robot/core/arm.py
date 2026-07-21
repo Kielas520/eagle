@@ -160,6 +160,10 @@ class G1Arm(ArmController):
             self._tau = tau
             if self._viz is not None:
                 self._viz.set_arm_q(q)
+                if self._ik is not None:
+                    self._viz.viewer.user_scn.ngeom = 0  # 清上一帧
+                    fk = self._ik.fk(q)
+                    self._viz.draw_tcp_axes(fk["right"]["xyz"], fk["right"]["T"])
             if self.mode == "real":
                 self._real.set_target(q, tau)
             if dur > 0:

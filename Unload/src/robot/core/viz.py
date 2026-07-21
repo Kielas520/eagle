@@ -157,22 +157,25 @@ class G1MujocoViz:
         mujoco = self._mujoco
         scn = self.viewer.user_scn
         idx = scn.ngeom
-        need = idx + 1 + 8 * 3  # 原点 + 三根线各 8 点
+        need = idx + 1 + 8 * 3  # 原点 + 三根轴各 8 点
+        # 确保 maxgeom 至少是下一帧的 3 倍（多帧累积用）
         if scn.maxgeom < need:
-            scn.maxgeom = need
+            scn.maxgeom = need * 3
         origin = np.array([xyz[0], xyz[1], xyz[2] + 0.793], dtype=float)
         colors = [
             np.array([1.0, 0.1, 0.1, 1.0], dtype=float),   # X 红
             np.array([0.1, 1.0, 0.1, 1.0], dtype=float),   # Y 绿
             np.array([0.1, 0.3, 1.0, 1.0], dtype=float),   # Z 蓝
         ]
+        # 不清旧轴，每帧叠加显示所有 TCP 轨迹
+        idx = scn.ngeom
         # 原点小白点
         mujoco.mjv_initGeom(scn.geoms[idx], mujoco.mjtGeom.mjGEOM_SPHERE,
-                            np.array([0.01]*3, dtype=float), origin,
+                            np.array([0.015]*3, dtype=float), origin,
                             np.eye(3).flatten(),
-                            np.array([1.0, 1.0, 1.0, 0.8], dtype=float))
+                            np.array([1.0, 1.0, 1.0, 1.0], dtype=float))
         idx += 1
-        # 线段：沿 direction 均匀放小点连成线
+        # 线段：沿方向排列小球
         for a in range(3):
             direction = T_4x4[:3, a]
             direction /= np.linalg.norm(direction)
@@ -180,7 +183,7 @@ class G1MujocoViz:
             for s in range(1, n_segs + 1):
                 p = origin + direction * (length * s / n_segs)
                 mujoco.mjv_initGeom(scn.geoms[idx], mujoco.mjtGeom.mjGEOM_SPHERE,
-                                    np.array([0.004]*3, dtype=float), p,
+                                    np.array([0.006]*3, dtype=float), p,
                                     np.eye(3).flatten(), colors[a])
                 idx += 1
         scn.ngeom = idx
