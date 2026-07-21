@@ -30,6 +30,15 @@ from .joints import (
 Mode = Literal["dry_run", "sim", "real"]
 
 
+def _load_workspace() -> dict:
+    try:
+        from ..config import load_defaults
+        cfg = load_defaults()
+        return cfg["robot"]["arm"]["workspace"]
+    except Exception:
+        return {"x": [-0.50, 0.80], "y": [-0.80, 0.80], "z": [-0.80, 1.50]}
+
+
 class G1Arm(ArmController):
     """G1D 臂控制，实现 ArmController Protocol。
 
@@ -52,11 +61,7 @@ class G1Arm(ArmController):
         self.mode = mode
         self.control_dt = 1.0 / control_hz
         self.joint_eps = joint_eps
-        self.workspace_box = workspace_box or {
-            "x": [0.0, 0.70],
-            "y": [-0.60, 0.60],
-            "z": [0.0, 1.30],
-        }
+        self.workspace_box = workspace_box or _load_workspace()
         self._q = np.asarray(home_q if home_q is not None else DEFAULT_HOME_Q, dtype=float)
         assert self._q.shape[0] == G1D_ARM_DOF, f"期望 {G1D_ARM_DOF}DoF, 得到 {self._q.shape[0]}"
         self._tau = np.zeros(G1D_ARM_DOF)
@@ -204,14 +209,14 @@ class G1Arm(ArmController):
         right_explicit = right_T is not None or right_xyz is not None
         if left_T is None:
             if left_xyz is not None:
-                left_T = _pose_to_T(left_xyz, left_quat_xyzw)
+                left_T = _make_target_T(left_xyz, left_quat_xyzw, fk0["left"]["T"][:3, :3])
             elif keep_other:
                 left_T = fk0["left"]["T"]
             else:
                 raise ValueError("未指定 left 目标")
         if right_T is None:
             if right_xyz is not None:
-                right_T = _pose_to_T(right_xyz, right_quat_xyzw)
+                right_T = _make_target_T(right_xyz, right_quat_xyzw, fk0["right"]["T"][:3, :3])
             elif keep_other:
                 right_T = fk0["right"]["T"]
             else:
@@ -227,24 +232,32 @@ class G1Arm(ArmController):
         xyz_show = right_T[:3, 3] if right_explicit else left_T[:3, 3]
         log.info(log.summarize_movep("movep", xyz_show, duration_s))
 
+        return self._movep_segmented(left_T, right_T, duration_s, depth=0)
+
+    def _movep_segmented(self, left_T, right_T, duration_s, depth=0):
+        """IK 路径分段：直解失败时对半分，递归尝试。"""
         ok, q_sol, tau, info = self._ik.solve(left_T=left_T, right_T=right_T, q_init=self.get_q())
-        log.vprint(f"[IK] {info}")
-        if not ok:
-            log.error(f"movep abort: {info.get('reason')}")
+        log.vprint(f"[IK] depth={depth} {info}")
+        if ok:
+            if self.mode == "dry_run" and self._viz is None:
+                self._q = q_sol.copy()
+                return True
+            return self.movej(q_sol, duration_s=duration_s, tauff=tau)
+
+        if depth >= 4:
+            log.error(f"movep abort (depth={depth}): {info.get('reason')}")
             return False
 
-        if self.mode == "dry_run" and self._viz is None:
-            self._q = q_sol.copy()
-            fk = self._ik.fk(self._q)
-            log.info(
-                f"[result] dry_run pos_err_mm L={info['pos_err_l_m']*1000:.1f} "
-                f"R={info['pos_err_r_m']*1000:.1f} "
-                f"Lxyz={np.round(fk['left']['xyz'], 3).tolist()} "
-                f"Rxyz={np.round(fk['right']['xyz'], 3).tolist()}"
-            )
-            return True
+        # 对半分：取当前位置到目标的中间点
+        fk_now = self._ik.fk(self.get_q())
+        mid_L = _lerp_T(fk_now["left"]["T"], left_T, 0.5)
+        mid_R = _lerp_T(fk_now["right"]["T"], right_T, 0.5)
+        half_t = duration_s / 2.0
 
-        return self.movej(q_sol, duration_s=duration_s, tauff=tau)
+        log.info(f"[movep] 分段 depth={depth}，试中点")
+        if not self._movep_segmented(mid_L, mid_R, half_t, depth + 1):
+            return False
+        return self._movep_segmented(left_T, right_T, half_t, depth + 1)
 
     def _in_workspace(self, xyz) -> bool:
         x, y, z = [float(v) for v in xyz]
@@ -414,6 +427,29 @@ class _RealArmSdk:
             self.lowcmd_publisher.Write(self.msg)
         except Exception:
             pass
+
+
+def _lerp_T(T_from, T_to, a):
+    """两个 4x4 矩阵线性插值：平移插值，旋转 SLERP。"""
+    from scipy.spatial.transform import Rotation, Slerp
+    T = np.eye(4)
+    T[:3, 3] = (1 - a) * T_from[:3, 3] + a * T_to[:3, 3]
+    r_from = Rotation.from_matrix(T_from[:3, :3])
+    r_to = Rotation.from_matrix(T_to[:3, :3])
+    slerp = Slerp([0, 1], Rotation.concatenate([r_from, r_to]))
+    T[:3, :3] = slerp(a).as_matrix()
+    return T
+
+
+def _make_target_T(xyz, quat_xyzw=None, current_rot=None):
+    """构造目标 4x4：给定 xyz + 可选四元数 + fallback 当前朝向。"""
+    if quat_xyzw is not None:
+        return _pose_to_T(xyz, quat_xyzw)
+    T = np.eye(4)
+    T[:3, 3] = np.asarray(xyz, dtype=float).reshape(3)
+    if current_rot is not None:
+        T[:3, :3] = np.asarray(current_rot, dtype=float)
+    return T
 
 
 def _pose_to_T(xyz, quat_xyzw=None) -> np.ndarray:

@@ -97,5 +97,8 @@ G1D_KD_WAIST = 1.0
 G1D_KP_LOCK = 300.0
 G1D_KD_LOCK = 3.0
 
-# 默认 home（双臂 14DoF 零位，现场示教后覆盖）
-DEFAULT_HOME_Q = [0.0] * G1D_ARM_DOF
+# 默认 home（G1D 自然下垂：肘微弯，约 1.37rad ≈ 78°）
+DEFAULT_HOME_Q = [
+    0.0, 0.0, 0.0, 1.37, 0.0, 0.0, 0.0,   # 左臂
+    0.0, 0.0, 0.0, 1.37, 0.0, 0.0, 0.0,   # 右臂
+]

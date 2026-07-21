@@ -25,27 +25,29 @@ from src.robot.core.log import info, warn, set_verbose
 
 
 def load_poses(path: Path) -> dict[str, dict]:
-    """返回 {name: {"arm_q": [...], "left_q": [...]|None, "right_q": [...]|None}}"""
+    """返回 {name: {"arm_q": [...]|None, "tcp_xyz": [...]|None, "left_q": ..., "right_q": ...}}"""
     data = json.loads(path.read_text())
 
     # 格式 1: poses_home.json
     if "home_q" in data and isinstance(data["home_q"], list):
         return {
-            "home": {"arm_q": data["home_q"], "left_q": None, "right_q": None},
-            "raise_right": {"arm_q": data.get("raise_right_q", data["home_q"]),
+            "home": {"tcp_xyz": None, "arm_q": data["home_q"], "left_q": None, "right_q": None},
+            "raise_right": {"tcp_xyz": None, "arm_q": data.get("raise_right_q", data["home_q"]),
                             "left_q": None, "right_q": None},
         }
 
-    # 格式 2: unload_poses.json
+    # 格式 2: unload_poses.json / unload_tcps.json
     if "poses" in data:
-        return {
-            name: {
-                "arm_q": entry["arm_q"],
-                "left_q": entry.get("dex3_left_q"),
-                "right_q": entry.get("dex3_right_q"),
+        out = {}
+        for name, entry in data["poses"].items():
+            has_tcp = "tcp_right_xyz" in entry
+            out[name] = {
+                "tcp_xyz": entry.get("tcp_right_xyz") if has_tcp else None,
+                "arm_q": entry.get("arm_q"),
+                "left_q": entry.get("dex3_left_q") if "dex3_left_q" in entry else None,
+                "right_q": entry.get("dex3_right_q") if "dex3_right_q" in entry else None,
             }
-            for name, entry in data["poses"].items()
-        }
+        return out
 
     raise ValueError(f"无法识别 JSON 格式: {path}")
 
@@ -74,11 +76,19 @@ def main() -> int:
             info(f"加载 {len(poses)} 个位姿: {list(poses.keys())}")
 
             for name, p in poses.items():
-                q = p["arm_q"]
                 info(f"\n=== 展示: {name} ===")
-                info(f"  arm_q: {[round(float(x), 3) for x in q]}")
-                arm.movej(q, duration_s=1.5)
-                if p["left_q"] is not None and p["right_q"] is not None:
+                tcp = p.get("tcp_xyz")
+                if tcp and arm._ik is not None:
+                    info(f"  tcp_xyz: {tcp}  → movep IK")
+                    arm.movep(right_xyz=tcp, duration_s=2.0)
+                elif p.get("arm_q"):
+                    q = p["arm_q"]
+                    info(f"  arm_q: {[round(float(x), 3) for x in q]}")
+                    arm.movej(q, duration_s=1.5)
+                else:
+                    warn(f"  {name}: 无 arm_q 也无 tcp_xyz，跳过")
+                    continue
+                if p.get("left_q") is not None and p.get("right_q") is not None:
                     arm._viz.set_hand_q(p["left_q"], p["right_q"])
                 fk = arm.fk()
                 if fk:
