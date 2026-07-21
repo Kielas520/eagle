@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..interface import ArmController, ArmSide, HandController
-from ..core.joints import DEFAULT_HOME_Q, G1_23_ARM_DOF
+from ..core.joints import DEFAULT_HOME_Q, G1D_ARM_DOF
 from ..core.log import info as _info
 
 Dex3_Num_Motors = 7
@@ -35,15 +35,15 @@ class MockArm(ArmController):
         wait: bool = True,
     ) -> bool:
         q_tgt = np.asarray(q_target, dtype=float).reshape(-1)
-        if q_tgt.shape[0] == 5:
+        if q_tgt.shape[0] == 7:
             full = self._q.copy()
             if arm == "left":
-                full[:5] = q_tgt
+                full[:7] = q_tgt
             elif arm == "right":
-                full[5:] = q_tgt
+                full[7:] = q_tgt
             q_tgt = full
-        assert q_tgt.shape[0] == G1_23_ARM_DOF
-        _info(f"[mock arm] movej L={list(q_tgt[:5].round(3))} R={list(q_tgt[5:].round(3))}")
+        assert q_tgt.shape[0] == G1D_ARM_DOF
+        _info(f"[mock arm] movej L={list(q_tgt[:7].round(3))} R={list(q_tgt[7:].round(3))}")
         self._q = q_tgt.copy()
         return True
 

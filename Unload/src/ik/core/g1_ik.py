@@ -1,4 +1,4 @@
-"""G1_23 臂 IK：Pinocchio + CasADi（对齐 LeRobot / xr_teleoperate G1_23_ArmIK）。"""
+"""G1D 臂 IK：Pinocchio + CasADi（对齐 LeRobot / xr_teleoperate G1D_ArmIK）。"""
 from __future__ import annotations
 
 import os
@@ -10,12 +10,12 @@ import numpy as np
 from ..config import default_cache_path, default_urdf_paths
 from ..interface import IKSolver
 
-# G1_23 ARM DOF 常量
-G1_23_ARM_DOF = 10
+# G1D ARM DOF 常量
+G1D_ARM_DOF = 14
 
 
 class WeightedMovingFilter:
-    def __init__(self, weights, data_size: int = 10):
+    def __init__(self, weights, data_size: int = 14):
         self._weights = np.asarray(weights, dtype=float)
         self._window_size = len(self._weights)
         self._data_size = data_size
@@ -65,7 +65,7 @@ class G1ArmIK(IKSolver):
         self.model_dir = Path(model_dir)
         if not self.urdf_path.is_file():
             raise FileNotFoundError(
-                f"G1_23 URDF 未找到: {self.urdf_path}\n"
+                f"G1D URDF 未找到: {self.urdf_path}\n"
                 "请确认 DATA_COLLECTION_ROOT/third_party/xr_teleoperate 已克隆。"
             )
 
@@ -80,19 +80,20 @@ class G1ArmIK(IKSolver):
             print(f"[IK] 加载 URDF {self.urdf_path}（首次较慢）")
             self.robot = pin.RobotWrapper.BuildFromURDF(str(self.urdf_path), str(self.model_dir))
             lock_ids = [
-                "left_hip_pitch_joint",
-                "left_hip_roll_joint",
-                "left_hip_yaw_joint",
-                "left_knee_joint",
-                "left_ankle_pitch_joint",
-                "left_ankle_roll_joint",
-                "right_hip_pitch_joint",
-                "right_hip_roll_joint",
-                "right_hip_yaw_joint",
-                "right_knee_joint",
-                "right_ankle_pitch_joint",
-                "right_ankle_roll_joint",
-                "waist_yaw_joint",
+                # 腿 12
+                "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint",
+                "left_knee_joint", "left_ankle_pitch_joint", "left_ankle_roll_joint",
+                "right_hip_pitch_joint", "right_hip_roll_joint", "right_hip_yaw_joint",
+                "right_knee_joint", "right_ankle_pitch_joint", "right_ankle_roll_joint",
+                # 腰 3
+                "waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint",
+                # 手 14（不参与 IK，固定零位）
+                "left_hand_thumb_0_joint", "left_hand_thumb_1_joint", "left_hand_thumb_2_joint",
+                "left_hand_index_0_joint", "left_hand_index_1_joint",
+                "left_hand_middle_0_joint", "left_hand_middle_1_joint",
+                "right_hand_thumb_0_joint", "right_hand_thumb_1_joint", "right_hand_thumb_2_joint",
+                "right_hand_index_0_joint", "right_hand_index_1_joint",
+                "right_hand_middle_0_joint", "right_hand_middle_1_joint",
             ]
             self.reduced_robot = self.robot.buildReducedRobot(
                 list_of_joints_to_lock=lock_ids,
@@ -176,11 +177,11 @@ class G1ArmIK(IKSolver):
             },
         )
 
-        assert self.reduced_robot.model.nq == G1_23_ARM_DOF, (
-            f"期望 nq={G1_23_ARM_DOF}, 得到 {self.reduced_robot.model.nq}"
+        assert self.reduced_robot.model.nq == G1D_ARM_DOF, (
+            f"期望 nq={G1D_ARM_DOF}, 得到 {self.reduced_robot.model.nq}"
         )
-        self.init_data = np.zeros(G1_23_ARM_DOF)
-        self.smooth_filter = WeightedMovingFilter(np.array([0.4, 0.3, 0.2, 0.1]), G1_23_ARM_DOF)
+        self.init_data = np.zeros(G1D_ARM_DOF)
+        self.smooth_filter = WeightedMovingFilter(np.array([0.4, 0.3, 0.2, 0.1]), G1D_ARM_DOF)
         self._data = self.reduced_robot.model.createData()
 
     def _save_cache(self) -> None:
@@ -258,7 +259,7 @@ class G1ArmIK(IKSolver):
             try:
                 sol_q = np.asarray(self.opti.debug.value(self.var_q), dtype=float).reshape(-1)
             except Exception:
-                return False, self.init_data.copy(), np.zeros(G1_23_ARM_DOF), {"reason": "IK_FAIL"}
+                return False, self.init_data.copy(), np.zeros(G1D_ARM_DOF), {"reason": "IK_FAIL"}
 
         self.smooth_filter.add_data(sol_q)
         sol_q = np.asarray(self.smooth_filter.filtered_data, dtype=float).reshape(-1)

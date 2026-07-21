@@ -36,7 +36,7 @@ from src.robot.core.hand import (
     Dex3_1_Right_JointIndex,
     Dex3_Num_Motors,
 )
-from src.robot.core.joints import G1_23_JointArmIndex, G1_23_Num_Motors
+from src.robot.core.joints import G1D_JointArmIndex, G1D_NUM_MOTORS
 
 ARM_NAMES = [
     "left_shoulder_pitch",
@@ -44,11 +44,15 @@ ARM_NAMES = [
     "left_shoulder_yaw",
     "left_elbow",
     "left_wrist_roll",
+    "left_wrist_pitch",
+    "left_wrist_yaw",
     "right_shoulder_pitch",
     "right_shoulder_roll",
     "right_shoulder_yaw",
     "right_elbow",
     "right_wrist_roll",
+    "right_wrist_pitch",
+    "right_wrist_yaw",
 ]
 
 DEX3_LEFT_NAMES = [
@@ -83,8 +87,8 @@ class JointReader:
 
         init_dds(iface)
         self.no_hand = no_hand
-        self._arm_q = np.zeros(10)
-        self._arm_dq = np.zeros(10)
+        self._arm_q = np.zeros(14)
+        self._arm_dq = np.zeros(14)
         self._left_q = np.zeros(Dex3_Num_Motors)
         self._right_q = np.zeros(Dex3_Num_Motors)
         self._got_arm = False
@@ -114,12 +118,12 @@ class JointReader:
 
     def poll(self) -> None:
         msg = self._low.Read()
-        if msg is not None and len(msg.motor_state) >= G1_23_Num_Motors:
+        if msg is not None and len(msg.motor_state) >= G1D_NUM_MOTORS:
             self._arm_q = np.array(
-                [msg.motor_state[i].q for i in G1_23_JointArmIndex], dtype=float
+                [msg.motor_state[i].q for i in G1D_JointArmIndex], dtype=float
             )
             self._arm_dq = np.array(
-                [msg.motor_state[i].dq for i in G1_23_JointArmIndex], dtype=float
+                [msg.motor_state[i].dq for i in G1D_JointArmIndex], dtype=float
             )
             self._got_arm = True
 
@@ -153,7 +157,7 @@ class JointReader:
 
 
 def print_snapshot(snap: dict, verbose: bool = True) -> None:
-    print("\n=== G1_23 arm (rad)  L5 + R5 ===")
+    print("\n=== G1D arm (rad)  L5 + R5 ===")
     for i, name in enumerate(snap["arm_names"]):
         dq = snap["arm_dq"][i] if i < len(snap["arm_dq"]) else 0.0
         print(f"  [{i:2d}] {name:24s}  q={snap['arm_q'][i]:+.4f}  dq={dq:+.4f}")

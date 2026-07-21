@@ -31,7 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.robot.core.dds import init_dds
-from src.robot.core.joints import G1_23_JointArmIndex, G1_23_JointIndex, G1_23_Num_Motors
+from src.robot.core.joints import G1D_JointArmIndex, G1D_JointIndex, G1D_NUM_MOTORS
 
 # 与 data_collection JOINT_GROUPS["arms"] 一致：15–28（含腕占位）
 ARM_PASSIVE_IDS = list(range(15, 29))
@@ -103,14 +103,14 @@ def main() -> int:
     cmd.mode_pr = 0
 
     # 等一帧状态
-    motor_q = np.zeros(G1_23_Num_Motors)
+    motor_q = np.zeros(G1D_NUM_MOTORS)
     mode_machine = 0
     t0 = time.time()
     while time.time() - t0 < 5.0:
         msg = sub.Read()
         if msg is not None:
             mode_machine = int(getattr(msg, "mode_machine", 0) or 0)
-            for i in range(min(G1_23_Num_Motors, len(msg.motor_state))):
+            for i in range(min(G1D_NUM_MOTORS, len(msg.motor_state))):
                 motor_q[i] = msg.motor_state[i].q
             break
         time.sleep(0.05)
@@ -145,11 +145,11 @@ def main() -> int:
         msg = sub.Read()
         if msg is not None:
             mode_machine = int(getattr(msg, "mode_machine", mode_machine) or mode_machine)
-            for i in range(min(G1_23_Num_Motors, len(msg.motor_state))):
+            for i in range(min(G1D_NUM_MOTORS, len(msg.motor_state))):
                 motor_q[i] = msg.motor_state[i].q
 
         cmd.mode_machine = mode_machine
-        for i in range(G1_23_Num_Motors):
+        for i in range(G1D_NUM_MOTORS):
             if i in passive_ids:
                 cmd.motor_cmd[i].mode = 0
                 cmd.motor_cmd[i].q = 0.0
@@ -179,7 +179,7 @@ def main() -> int:
 
     print("[ok] 已停止被动指令。关节可能再次变沉/回垂，请尽快 read_joints --save")
     # 打印当前臂角便于核对
-    arm = [float(motor_q[i]) for i in G1_23_JointArmIndex]
+    arm = [float(motor_q[i]) for i in G1D_JointArmIndex]
     print(f"  当前 arm_q ≈ {[round(x, 4) for x in arm]}")
     return 0
 

@@ -1,4 +1,4 @@
-"""G1_23 臂控制：movej / movep（dry_run | sim | real）。"""
+"""G1D 臂控制：movej / movep（dry_run | sim | real）。"""
 from __future__ import annotations
 
 import json
@@ -14,21 +14,27 @@ from ..interface import ArmController, ArmSide
 from . import log
 from .joints import (
     DEFAULT_HOME_Q,
-    G1_23_ARM_DOF,
-    G1_23_ARM_DOF_PER_SIDE,
-    G1_23_JointArmIndex,
-    G1_23_JointIndex,
-    G1_23_Num_Motors,
+    G1D_ARM_DOF,
+    G1D_ARM_DOF_PER_SIDE,
+    G1D_JointArmIndex,
+    G1D_JointIndex,
+    G1D_NUM_MOTORS,
+    G1D_KP_ARM,
+    G1D_KD_ARM,
+    G1D_KP_LOCK,
+    G1D_KD_LOCK,
+    G1D_KP_WAIST,
+    G1D_KD_WAIST,
 )
 
 Mode = Literal["dry_run", "sim", "real"]
 
 
 class G1Arm(ArmController):
-    """统一臂接口，实现 ArmController Protocol。
+    """G1D 臂控制，实现 ArmController Protocol。
 
     - dry_run / sim：内存关节状态，不发 DDS（可跑 IK + 插值）
-    - real：rt/arm_sdk PD（需 --yes）；Ctrl+C 尝试回阻尼保持当前 q
+    - real：rt/lowcmd PD（需 --yes）；Ctrl+C 释放控制
     """
 
     def __init__(
@@ -52,18 +58,16 @@ class G1Arm(ArmController):
             "z": [0.0, 1.30],
         }
         self._q = np.asarray(home_q if home_q is not None else DEFAULT_HOME_Q, dtype=float)
-        assert self._q.shape[0] == G1_23_ARM_DOF
-        self._tau = np.zeros(G1_23_ARM_DOF)
+        assert self._q.shape[0] == G1D_ARM_DOF, f"期望 {G1D_ARM_DOF}DoF, 得到 {self._q.shape[0]}"
+        self._tau = np.zeros(G1D_ARM_DOF)
         self._ik = None
         self._real = None
         self._viz = None
         self._stop = False
-        self._pub_thread = None
 
         if enable_ik and mode in ("dry_run", "sim", "real"):
             try:
                 from src.ik.core.g1_ik import G1ArmIK
-
                 self._ik = G1ArmIK()
                 log.info("[arm] Pinocchio IK 就绪")
             except Exception as e:
@@ -72,7 +76,6 @@ class G1Arm(ArmController):
         if visualize and mode in ("dry_run", "sim"):
             try:
                 from .viz import G1MujocoViz
-
                 self._viz = G1MujocoViz(xml_path=mujoco_xml, show=True)
                 self._viz.set_arm_q(self._q)
             except Exception as e:
@@ -90,11 +93,6 @@ class G1Arm(ArmController):
             return self._real.get_dual_arm_q()
         return self._q.copy()
 
-    def set_q_state(self, q) -> None:
-        self._q = np.asarray(q, dtype=float).reshape(-1)
-        if self.mode == "real" and self._real is not None:
-            self._real.set_target(self._q, self._tau)
-
     def fk(self) -> dict | None:
         if self._ik is None:
             return None
@@ -103,7 +101,7 @@ class G1Arm(ArmController):
     def load_home(self, path: str | Path) -> np.ndarray:
         data = json.loads(Path(path).read_text())
         q = np.asarray(data.get("home_q") or data.get("q") or DEFAULT_HOME_Q, dtype=float)
-        assert q.shape[0] == G1_23_ARM_DOF
+        assert q.shape[0] == G1D_ARM_DOF
         return q
 
     # ── MoveJ ─────────────────────────────────────
@@ -117,28 +115,27 @@ class G1Arm(ArmController):
     ) -> bool:
         q_now = self.get_q()
         q_tgt = np.asarray(q_target, dtype=float).reshape(-1)
-        if q_tgt.shape[0] == G1_23_ARM_DOF_PER_SIDE:
+
+        if q_tgt.shape[0] == G1D_ARM_DOF_PER_SIDE:
             full = q_now.copy()
             if arm == "left":
-                full[:5] = q_tgt
+                full[:7] = q_tgt
             elif arm == "right":
-                full[5:] = q_tgt
+                full[7:] = q_tgt
             else:
-                raise ValueError("单侧 5DoF 目标时 arm 须为 left 或 right")
+                raise ValueError("单侧 7DoF 目标时 arm 须为 left 或 right")
             q_tgt = full
-        assert q_tgt.shape[0] == G1_23_ARM_DOF
+        assert q_tgt.shape[0] == G1D_ARM_DOF, f"期望 {G1D_ARM_DOF}DoF, 得到 {q_tgt.shape[0]}"
 
         if arm == "left":
-            q_tgt = np.concatenate([q_tgt[:5], q_now[5:]])
+            q_tgt = np.concatenate([q_tgt[:7], q_now[7:]])
         elif arm == "right":
-            q_tgt = np.concatenate([q_now[:5], q_tgt[5:]])
+            q_tgt = np.concatenate([q_now[:7], q_tgt[7:]])
 
-        # 软限位粗夹（基于 URDF 时 IK 已限；此处防示教越界）
         q_tgt = np.clip(q_tgt, -2.5, 2.5)
 
         log.info(log.summarize_movej("movej", q_tgt, duration_s))
         if self.mode == "dry_run" and self._viz is None:
-            # 仍更新虚拟状态，便于串联 movep
             self._q = q_tgt.copy()
             if self._ik is not None:
                 fk = self._ik.fk(self._q)
@@ -148,12 +145,11 @@ class G1Arm(ArmController):
                 )
             return True
 
-        # dry_run+viz / sim / real：插值
         dur = duration_s
         if self.mode == "dry_run" and self._viz is not None and dur <= 0:
             dur = 1.0
         steps = max(1, int(dur / self.control_dt)) if dur > 0 else 1
-        tau = np.zeros(G1_23_ARM_DOF) if tauff is None else np.asarray(tauff, dtype=float)
+        tau = np.zeros(G1D_ARM_DOF) if tauff is None else np.asarray(tauff, dtype=float)
         for i in range(1, steps + 1):
             if self._stop:
                 log.warn("movej 中断")
@@ -195,9 +191,8 @@ class G1Arm(ArmController):
         duration_s: float = 2.0,
         keep_other: bool = True,
     ) -> bool:
-        """笛卡尔运动：IK → movej。未指定的一侧默认保持当前 FK 位姿。"""
         if self._ik is None:
-            log.error("movep 需要 Pinocchio IK（conda activate lerobot）")
+            log.error("movep 需要 Pinocchio IK（conda activate locateanything）")
             return False
 
         fk0 = self._ik.fk(self.get_q())
@@ -218,7 +213,6 @@ class G1Arm(ArmController):
             else:
                 raise ValueError("未指定 right 目标")
 
-        # 只检查显式指定的一侧，避免 home 附近 FK 触发误报
         if left_explicit and not self._in_workspace(left_T[:3, 3]):
             log.error(f"超工作空间盒 [left] xyz={left_T[:3, 3]}")
             return False
@@ -260,7 +254,6 @@ class G1Arm(ArmController):
     # ── Real DDS ──────────────────────────────────
     def _init_real(self, network_interface: str | None) -> None:
         from .dds import init_dds
-
         init_dds(network_interface)
         self._real = _RealArmSdk()
         self._q = self._real.get_dual_arm_q()
@@ -279,7 +272,7 @@ class G1Arm(ArmController):
         return False
 
     def _on_sigint(self, *_args):
-        log.warn("SIGINT：停止插值，保持当前目标")
+        log.warn("SIGINT：停止插值，释放控制")
         self._stop = True
 
     def close(self) -> None:
@@ -292,7 +285,7 @@ class G1Arm(ArmController):
 
 
 class _RealArmSdk:
-    """rt/arm_sdk 后台发布（对齐 G1_23_ArmController 精简版）。"""
+    """rt/lowcmd 后台发布（G1D 官方例程对齐）。500Hz 控制频率。"""
 
     def __init__(self):
         from unitree_sdk2py.core.channel import ChannelPublisher, ChannelSubscriber
@@ -301,19 +294,20 @@ class _RealArmSdk:
         from unitree_sdk2py.utils.crc import CRC
 
         self._lock = threading.Lock()
-        self.q_target = np.zeros(G1_23_ARM_DOF)
-        self.tau_target = np.zeros(G1_23_ARM_DOF)
-        self.control_dt = 1.0 / 250.0
+        self.q_target = np.zeros(G1D_ARM_DOF)
+        self.tau_target = np.zeros(G1D_ARM_DOF)
+        # G1D 官方频率: 500Hz (dt=0.002)
+        self.control_dt = 2.0 / 1000.0
         self.arm_velocity_limit = 15.0
         self._running = True
 
-        self.lowcmd_publisher = ChannelPublisher("rt/arm_sdk", LowCmd_)
+        self.lowcmd_publisher = ChannelPublisher("rt/lowcmd", LowCmd_)
         self.lowcmd_publisher.Init()
         self.lowstate_subscriber = ChannelSubscriber("rt/lowstate", LowState_)
         self.lowstate_subscriber.Init()
 
-        self._motor_q = np.zeros(G1_23_Num_Motors)
-        self._motor_dq = np.zeros(G1_23_Num_Motors)
+        self._motor_q = np.zeros(G1D_NUM_MOTORS)
+        self._motor_dq = np.zeros(G1D_NUM_MOTORS)
         self._got_state = False
         self._sub = threading.Thread(target=self._subscribe_loop, daemon=True)
         self._sub.start()
@@ -333,45 +327,49 @@ class _RealArmSdk:
         except Exception:
             self.msg.mode_machine = 0
 
-        arm_ids = {m.value for m in G1_23_JointArmIndex}
-        for jid in G1_23_JointIndex:
-            self.msg.motor_cmd[jid].mode = 1
-            if jid.value in arm_ids:
-                # 腕部更软
-                if jid in (
-                    G1_23_JointArmIndex.kLeftWristRoll,
-                    G1_23_JointArmIndex.kRightWristRoll,
-                ):
-                    self.msg.motor_cmd[jid].kp = 40.0
-                    self.msg.motor_cmd[jid].kd = 1.5
-                else:
-                    self.msg.motor_cmd[jid].kp = 80.0
-                    self.msg.motor_cmd[jid].kd = 3.0
+        # 初始化所有 29 个电机指令
+        leg_ids = set(range(0, 12))   # 0~11 腿（G1D 固定底座）
+        waist_ids = {12, 14}           # 腰 yaw / pitch（13=roll 无效）
+        arm_ids = {m.value for m in G1D_JointArmIndex}  # 15~28
+
+        for jid_val in range(G1D_NUM_MOTORS):
+            self.msg.motor_cmd[jid_val].mode = 1
+            self.msg.motor_cmd[jid_val].dq = 0.0
+            self.msg.motor_cmd[jid_val].tau = 0.0
+            self.msg.motor_cmd[jid_val].q = float(self._motor_q[jid_val])
+
+            if jid_val in arm_ids:
+                self.msg.motor_cmd[jid_val].kp = G1D_KP_ARM
+                self.msg.motor_cmd[jid_val].kd = G1D_KD_ARM
+            elif jid_val in waist_ids:
+                self.msg.motor_cmd[jid_val].kp = G1D_KP_WAIST
+                self.msg.motor_cmd[jid_val].kd = G1D_KD_WAIST
+            elif jid_val in leg_ids:
+                self.msg.motor_cmd[jid_val].kp = G1D_KP_LOCK
+                self.msg.motor_cmd[jid_val].kd = G1D_KD_LOCK
             else:
-                self.msg.motor_cmd[jid].kp = 300.0
-                self.msg.motor_cmd[jid].kd = 3.0
-            self.msg.motor_cmd[jid].q = float(self._motor_q[jid])
+                # 无效位（13 等）
+                self.msg.motor_cmd[jid_val].kp = 0.0
+                self.msg.motor_cmd[jid_val].kd = 0.0
 
         self.q_target = self.get_dual_arm_q()
-        # arm_sdk 使能：NotUsedJoint0.q = 1
-        self.msg.motor_cmd[G1_23_JointIndex.kNotUsedJoint0].q = 1.0
 
         self._pub = threading.Thread(target=self._publish_loop, daemon=True)
         self._pub.start()
-        log.info("[arm] rt/arm_sdk 发布线程已启动")
+        log.info("[arm] rt/lowcmd 发布线程已启动 (500Hz)")
 
     def _subscribe_loop(self):
         while self._running:
             msg = self.lowstate_subscriber.Read()
             if msg is not None:
-                for i in range(min(G1_23_Num_Motors, len(msg.motor_state))):
+                for i in range(min(G1D_NUM_MOTORS, len(msg.motor_state))):
                     self._motor_q[i] = msg.motor_state[i].q
                     self._motor_dq[i] = msg.motor_state[i].dq
                 self._got_state = True
             time.sleep(0.002)
 
     def get_dual_arm_q(self) -> np.ndarray:
-        return np.array([self._motor_q[i] for i in G1_23_JointArmIndex], dtype=float)
+        return np.array([self._motor_q[i] for i in G1D_JointArmIndex], dtype=float)
 
     def set_target(self, q, tau=None):
         with self._lock:
@@ -394,20 +392,20 @@ class _RealArmSdk:
                 q_tgt = self.q_target.copy()
                 tau = self.tau_target.copy()
             q_cmd = self._clip(q_tgt)
-            for idx, jid in enumerate(G1_23_JointArmIndex):
+            for idx, jid in enumerate(G1D_JointArmIndex):
                 self.msg.motor_cmd[jid].q = float(q_cmd[idx])
                 self.msg.motor_cmd[jid].dq = 0.0
                 self.msg.motor_cmd[jid].tau = float(tau[idx])
-            self.msg.motor_cmd[G1_23_JointIndex.kNotUsedJoint0].q = 1.0
             self.msg.crc = self.crc.Crc(self.msg)
             self.lowcmd_publisher.Write(self.msg)
             time.sleep(max(0.0, self.control_dt - (time.time() - t0)))
 
     def close(self):
         self._running = False
-        # 释放 arm_sdk
+        # 释放控制：所有臂电机 mode=0
         try:
-            self.msg.motor_cmd[G1_23_JointIndex.kNotUsedJoint0].q = 0.0
+            for jid in G1D_JointArmIndex:
+                self.msg.motor_cmd[jid].mode = 0
             self.msg.crc = self.crc.Crc(self.msg)
             self.lowcmd_publisher.Write(self.msg)
         except Exception:
@@ -415,7 +413,6 @@ class _RealArmSdk:
 
 
 def _pose_to_T(xyz, quat_xyzw=None) -> np.ndarray:
-    """xyz + quat(xyzw) → 4x4。quat 默认单位四元数。"""
     T = np.eye(4)
     T[:3, 3] = np.asarray(xyz, dtype=float).reshape(3)
     if quat_xyzw is None:

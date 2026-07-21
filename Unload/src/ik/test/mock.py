@@ -5,14 +5,14 @@ import numpy as np
 
 from ..interface import IKSolver
 
-G1_23_ARM_DOF = 10
+_ARM_DOF = 14
 
 
 class MockIK(IKSolver):
     """模拟 IK 求解器，返回固定关节解。"""
 
     def __init__(self):
-        self._q = np.zeros(G1_23_ARM_DOF)
+        self._q = np.zeros(_ARM_DOF)
 
     def fk(self, q) -> dict:
         self._q = np.asarray(q, dtype=float).reshape(-1)
@@ -29,7 +29,7 @@ class MockIK(IKSolver):
     ) -> tuple[bool, np.ndarray, np.ndarray, dict]:
         q = self._q.copy()
         if right_T is not None:
-            q[5] += 0.2  # 模拟右臂微调
+            q[7] += 0.2  # 模拟右臂微调
         info = {
             "pos_err_l_m": 0.0,
             "pos_err_r_m": 0.0,
@@ -38,4 +38,4 @@ class MockIK(IKSolver):
             "converged": True,
             "reason": "OK",
         }
-        return True, q, np.zeros(G1_23_ARM_DOF), info
+        return True, q, np.zeros(_ARM_DOF), info

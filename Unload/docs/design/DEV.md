@@ -12,7 +12,8 @@
 | 笛卡尔接口 | WebSocket `MoveJ` / `MoveP` | **无官方 MoveP**；需 Pinocchio IK + 关节 PD |
 | 仿真 | RViz + URDF + scipy IK，`sim_only=true` | **MuJoCo**（LeRobot EnvHub）或 Phase 2 自建 RViz |
 | 末端 | 二指爪 `opening%` | Dex3 7DoF，`open/grasp/release` 原语 |
-| 控制通道 | WebSocket | DDS `rt/arm_sdk`（臂）+ `rt/dex3/*`（手） |
+| 控制通道 | WebSocket | DDS `rt/lowcmd`（臂）+ `rt/dex3/*`（手） |
+| 臂 DoF | 10DoF（5/侧） | **14DoF（7/侧）** — 腕部 pitch/yaw 可用 |
 | 默认模式 | dry-run → `--yes` | **相同** |
 
 **禁止**：在 Unload 里 `import Embodied.lib.grasp_execute` 或复用 TRON WebSocket。
@@ -25,10 +26,10 @@
 
 1. **默认 dry-run**：所有 `app/*.py` 必须 `--yes` 才发 DDS 指令（与上料一致）。
 2. **仿真优先**：Phase 0–1 在 MuJoCo 或纯 IK 可视化验证轨迹，再接网卡。
-3. **单进程独占**：同一时刻只允许一个进程持有 `rt/arm_sdk` / `rt/lowcmd`。启动前执行 `tools/teach/check_g1_connection.sh`（待 Phase 1）。
+3. **单进程独占**：同一时刻只允许一个进程持有 `rt/lowcmd` / `rt/lowcmd`。启动前执行 `tools/teach/check_g1_connection.sh`（待 Phase 1）。
 4. **人机在场**：真机调试必须有人在急停旁；禁止远程 unattended 跑 `--yes`。
 5. **工作空间盒**：在 `tools/unload_params.json` 配置 base 系 XYZ 粗盒；超界直接 abort，不送 IK。
-6. **关节软限位**：发送前 clamp 到 G1_23 臂关节限位（参考 `G1_23_ArmController`）。
+6. **关节软限位**：发送前 clamp 到 G1D 臂关节限位（参考 `G1D_ArmController`）。
 7. **Ctrl+C**：捕获后优先发阻尼/停控（对齐 xr_teleoperate 的 go_home 或 disable arm_sdk）。
 8. **DDS 网卡**：`ChannelFactoryInitialize(0, "enx...")` 必须指向 **G1 专用网口**，勿与上料机/办公网混用。
 
@@ -49,7 +50,7 @@
 ### 3.1 MoveJ（关节空间）— `src/robot/core/arm.py`
 
 ```
-目标关节 q*  →  时间参数化插值 q(t)  →  rt/arm_sdk motor_cmd (kp/kd/q)
+目标关节 q*  →  时间参数化插值 q(t)  →  rt/lowcmd motor_cmd (kp/kd/q)
 ```
 
 ```python
@@ -70,7 +71,7 @@ arm.movep(right_xyz=[0.36, -0.15, 0.10], duration_s=2.0)
 # 或 arm.movep(left_T=T4x4, right_T=T4x4)
 ```
 
-实现：`src/ik/core/g1_ik.py`（G1_23，URDF 来自 xr_teleoperate assets）。  
+实现：`src/ik/core/g1_ik.py`（G1D，URDF 来自 xr_teleoperate assets）。  
 需 `conda activate lerobot`（pinocchio + casadi）。
 
 ### 3.3 仿真 / 入口命令（每条干什么）
@@ -93,7 +94,7 @@ python app/smoke_arm_hand.py --sim --viz
 
 ### 3.4 与 Dex3 的配合
 
-- 臂：`rt/arm_sdk`（`G1Arm` real 模式）
+- 臂：`rt/lowcmd`（`G1Arm` real 模式）
 - 手：`Dex3Hand` → `rt/dex3/*/cmd`
 - 抓取序列：`open → movep(approach) → grasp_box → movej(via) → movej(place) → release`
 
@@ -141,7 +142,7 @@ Unload/app/sim_send_tcp.py  →  目标 TCP
     → robot_state_publisher + RViz
 ```
 
-需 G1_23 URDF（Hub 或 xr_teleoperate assets）。**Phase 1 真机 smoke 完成后**再做，避免重复造轮子。
+需 G1D URDF（Hub 或 xr_teleoperate assets）。**Phase 1 真机 smoke 完成后**再做，避免重复造轮子。
 
 ### 4.3 方案 C — MuJoCo 运动学窗口（已实现，对齐 TRON RViz）
 
@@ -164,12 +165,12 @@ python app/smoke_arm_hand.py                  # 只打印，最快
 
 | 问题 | 影响 | 缓解 |
 |------|------|------|
-| LeRobot sim 默认 G1_29 + loco 控制器 | G1D 23DoF 不一致 | sim 只测 IK/臂；真机用 G1_23_ArmIK |
+| LeRobot sim 默认 G1_29 + loco 控制器 | G1D 23DoF 不一致 | sim 只测 IK/臂；真机用 G1D_ArmIK |
 | MuJoCo Hub URDF 与现场 Dex3 外形差 | 碰撞/可视化偏差 | 抓放以真机 TCP 标定为准 |
 | `is_simulation=true` 不走真实 DDS | 无法测网卡/延迟 | sim 后必须单独 smoke DDS |
 | Pinocchio 必须 conda-forge | pip 版无 CasADi 绑定 | `conda install -c conda-forge "pinocchio>=3,<4"` |
 | cyclonedds 版本锁定 0.10.2 | 与系统 DDS 冲突 | 独立 `CYCLONEDDS_HOME`，勿混装 |
-| 多进程抢 `rt/arm_sdk` | 危险乱力矩 | 启动脚本互斥检查 |
+| 多进程抢 `rt/lowcmd` | 危险乱力矩 | 启动脚本互斥检查 |
 
 ---
 
@@ -275,8 +276,8 @@ export CYCLONEDDS_URI="file://${UNLOAD_ROOT}/tools/setup/cyclonedds.xml"  # 按�
 data_collection/third_party/
 ├── unitree_sdk2_python/          # DDS Python SDK
 ├── xr_teleoperate/teleop/robot_control/
-│   ├── robot_arm.py              # G1_23_ArmController, rt/arm_sdk
-│   └── robot_arm_ik.py           # G1_23_ArmIK (Pinocchio+CasADi)
+│   ├── robot_arm.py              # G1D_ArmController, rt/lowcmd
+│   └── robot_arm_ik.py           # G1D_ArmIK (Pinocchio+CasADi)
 └── unitree_IL_lerobot/.../robot_hand_unitree.py  # Dex3_1_Controller
 ```
 

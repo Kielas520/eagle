@@ -24,18 +24,19 @@ def load_defaults() -> dict[str, Any]:
 
 
 def _builtin_defaults() -> dict[str, Any]:
-    home = [0.0] * 10
+    home = [0.0] * 14
+    raise_right = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.4, 0.0, 0.0, 0.6, 0.0, 0.0, 0.0]
     return {
         "robot": {
             "arm": {
-                "dof": 10,
-                "dof_per_side": 5,
+                "dof": 14,
+                "dof_per_side": 7,
                 "control_hz": 50.0,
                 "joint_eps": 0.05,
                 "velocity_limit": 15.0,
                 "workspace": {"x": [0.0, 0.70], "y": [-0.60, 0.60], "z": [0.0, 1.30]},
                 "home_q": home,
-                "raise_right_q": [0.0, 0.0, 0.0, 0.0, 0.0, -0.4, 0.0, 0.0, 0.6, 0.0],
+                "raise_right_q": raise_right,
             },
             "hand": {
                 "dof": 7,

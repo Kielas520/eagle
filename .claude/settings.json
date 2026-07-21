@@ -47,10 +47,24 @@
       "Bash(find /home/qingyan -name \"*.urdf\" -o -name \"*.xml\" 2>/dev/null | grep -i \"g1\\\\|unitree\" | grep -iv \".pyc\\\\|conda\\\\|miniconda\\\\|__pycache__\" | head -20)",
       "Bash(find /home/qingyan/data_collection -name \"*.urdf\" -o -name \"*.xml\" 2>/dev/null | head -20)",
       "Read(//home/qingyan/data_collection/**)",
-      "Bash(ls /home/qingyan/data_collection/third_party/)"
+      "Bash(ls /home/qingyan/data_collection/third_party/)",
+      "Bash(ls /home/qingyan/eagle/Unload/tools/assets/g1/ && echo \"---\" && ls /tmp/xr_teleoperate/assets/g1/ 2>/dev/null | head -20)",
+      "Read(//tmp/xr_teleoperate/assets/**)",
+      "Bash(cp /tmp/xr_teleoperate/assets/g1/g1_body29_hand14.urdf /home/qingyan/eagle/Unload/tools/assets/g1/ && echo \"done\" && ls /home/qingyan/eagle/Unload/tools/assets/g1/*.urdf)",
+      "Bash(sed -i 's/np.zeros\\(10\\)/np.zeros\\(14\\)/g' /home/qingyan/eagle/Unload/tools/teach/read_joints.py /home/qingyan/eagle/Unload/tools/teach/teach_passive.py)",
+      "Bash(sed -i 's/G1_23_JointArmIndex/G1D_JointArmIndex/g' /home/qingyan/eagle/Unload/tools/teach/teach_passive.py)",
+      "Bash(sed -i 's/G1_23_JointIndex/G1D_JointIndex/g' /home/qingyan/eagle/Unload/tools/teach/teach_passive.py)",
+      "Bash(sed -i 's/G1_23_Num_Motors/G1D_NUM_MOTORS/g' /home/qingyan/eagle/Unload/tools/teach/teach_passive.py)",
+      "Bash(sed -i 's/G1D_ARM_DOF = 10/G1D_ARM_DOF = 14/g' src/ik/test/mock.py)",
+      "Bash(sed -i 's/np.zeros\\(10\\)/np.zeros\\(14\\)/g' src/ik/test/mock.py)",
+      "Bash(sed -i 's/q\\\\[5\\\\] += 0.2/q[7] += 0.2/g' src/ik/test/mock.py)",
+      "Bash(sed -i 's/< len\\(q\\) >= 10/< len\\(q\\) >= 14/g' src/robot/core/log.py)",
+      "Bash(sed -i 's/q\\\\[:5\\\\]/q[:7]/g' src/robot/core/log.py)",
+      "Bash(python -c \"import json; d=json.load\\(open\\('/home/qingyan/eagle/Unload/tools/teach/unload_poses.json'\\)\\); print\\(len\\(d['poses']['home'].get\\('arm_q',[]\\)\\)\\); print\\(len\\(d['poses']['raise_right'].get\\('arm_q',[]\\)\\)\\)\")"
     ],
     "additionalDirectories": [
-      "/home/qingyan/eagle/document"
+      "/home/qingyan/eagle/document",
+      "/tmp/xr_teleoperate/assets/g1"
     ]
   }
 }

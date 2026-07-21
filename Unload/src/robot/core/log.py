@@ -34,7 +34,7 @@ def summarize_movej(title: str, q, duration_s: float | None = None) -> str:
     t_s = f" t={duration_s:.1f}s" if duration_s is not None else ""
     q = list(q) if q is not None else []
     if len(q) >= 10:
-        return f"[cmd] {title}{t_s} L={[round(float(x), 3) for x in q[:5]]} R={[round(float(x), 3) for x in q[5:10]]}"
+        return f"[cmd] {title}{t_s} L={[round(float(x), 3) for x in q[:7]]} R={[round(float(x), 3) for x in q[7:14]]}"
     return f"[cmd] {title}{t_s} q={[round(float(x), 3) for x in q]}"
 
 

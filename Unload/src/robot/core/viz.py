@@ -1,7 +1,7 @@
 """G1 MuJoCo 可视化（对齐 TRON2 RViz：只看运动学姿态，不跑动力学）。
 
 模型：xr_teleoperate `g1_body29_hand14.xml`（mesh 齐全）。
-控制：G1D 的 G1_23 双臂 10DoF；腕 pitch/yaw 固定 0；腿/腰固定站立。
+控制：G1D 双臂 14DoF（L7+R7）；腿/腰/手固定。
 """
 from __future__ import annotations
 
@@ -12,26 +12,22 @@ from pathlib import Path
 import numpy as np
 
 from . import log
-from .joints import G1_23_ARM_DOF
+from .joints import G1D_ARM_DOF
 
-# 与 G1Arm / G1_23_JointArmIndex 顺序一致
+# 与 G1D_JointArmIndex 顺序一致（14DoF）
 ARM_JOINT_NAMES = [
     "left_shoulder_pitch_joint",
     "left_shoulder_roll_joint",
     "left_shoulder_yaw_joint",
     "left_elbow_joint",
     "left_wrist_roll_joint",
+    "left_wrist_pitch_joint",
+    "left_wrist_yaw_joint",
     "right_shoulder_pitch_joint",
     "right_shoulder_roll_joint",
     "right_shoulder_yaw_joint",
     "right_elbow_joint",
     "right_wrist_roll_joint",
-]
-
-# G1_29 模型多出来的腕关节，G1_23 固定为 0
-EXTRA_WRIST_ZERO = [
-    "left_wrist_pitch_joint",
-    "left_wrist_yaw_joint",
     "right_wrist_pitch_joint",
     "right_wrist_yaw_joint",
 ]
@@ -62,7 +58,7 @@ class G1MujocoViz:
         self.model = mujoco.MjModel.from_xml_path(str(xml_path))
         self.data = mujoco.MjData(self.model)
         self._jnt_adr: dict[str, int] = {}
-        for name in ARM_JOINT_NAMES + EXTRA_WRIST_ZERO:
+        for name in ARM_JOINT_NAMES:
             jid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, name)
             if jid < 0:
                 raise RuntimeError(f"模型中无关节: {name}")
@@ -70,8 +66,6 @@ class G1MujocoViz:
 
         # 锁定浮动基座：站立姿态，仅运动学刷新（不 mj_step）
         self._pin_floating_base()
-        for name in EXTRA_WRIST_ZERO:
-            self.data.qpos[self._jnt_adr[name]] = 0.0
         mujoco.mj_forward(self.model, self.data)
 
         self.viewer = None
@@ -110,13 +104,11 @@ class G1MujocoViz:
 
     def set_arm_q(self, q10) -> None:
         q10 = np.asarray(q10, dtype=float).reshape(-1)
-        if q10.shape[0] != G1_23_ARM_DOF:
-            raise ValueError(f"期望 {G1_23_ARM_DOF}DoF, 得到 {q10.shape[0]}")
+        if q10.shape[0] != G1D_ARM_DOF:
+            raise ValueError(f"期望 {G1D_ARM_DOF}DoF, 得到 {q10.shape[0]}")
         self._pin_floating_base()
         for name, val in zip(ARM_JOINT_NAMES, q10):
             self.data.qpos[self._jnt_adr[name]] = float(val)
-        for name in EXTRA_WRIST_ZERO:
-            self.data.qpos[self._jnt_adr[name]] = 0.0
         self._mujoco.mj_forward(self.model, self.data)
         if self.viewer is not None:
             if not self.viewer.is_running():
