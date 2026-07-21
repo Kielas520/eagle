@@ -23,9 +23,8 @@ elif [[ -d "${DATA_COLLECTION_ROOT}/third_party/unitree_sdk2_python" ]]; then
 fi
 export PYTHONPATH="${UNLOAD_ROOT}:${UNITREE_SDK2_PY}:${PYTHONPATH:-}"
 
-# 可选：指定 DDS 网卡（真机时取消注释并改成实际接口名）
-# export UNLOAD_NETWORK_INTERFACE="enxc0eac3621d0e"
-# export CYCLONEDDS_URI="file://${UNLOAD_ROOT}/tools/setup/cyclonedds.xml"
+# DDS 网卡（本机有线口 enp8s0，直连 G1D 工控机）
+export UNLOAD_NETWORK_INTERFACE="${UNLOAD_NETWORK_INTERFACE:-enp8s0}"
 
 # Pinocchio IK / MuJoCo 仿真：使用 conda env（系统 python 无 pinocchio）
 export UNLOAD_CONDA_ENV="${UNLOAD_CONDA_ENV:-locateanything}"
