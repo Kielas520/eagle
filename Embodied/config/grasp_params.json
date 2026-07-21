@@ -49,7 +49,7 @@
     "_comment_max_open_m": "夹爪最大开口实测(米)；约 8cm。opening%=距离/max_open_m*100",
     "close_from_short_side": true,
     "_comment_close_from_short_side": "true=闭合开口=短边长度×close_short_ratio（需视觉估出 width）；false=固定 close_pct",
-    "close_short_ratio": 0.6,
+    "close_short_ratio": 0.7,
     "_comment_close_short_ratio": "闭合目标开口 = 短边(m)×该比例；0.7=夹紧约七成短边宽",
     "close_pct_min": 5.0,
     "close_pct_max": 95.0,
