@@ -4,4 +4,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck disable=SC1091
 source "${ROOT}/env.sh"
-exec python "${ROOT}/tools/teach/read_tcp.py" "$@"
+
+echo "cwd: ${ROOT} | 只读 TCP（基座系 xyz）"
+echo "提示: 摆好姿态后可用 --teach 或 --save <name> 写入 TCP JSON"
+echo ""
+
+exec python3 "${ROOT}/tools/teach/read_tcp.py" "$@"

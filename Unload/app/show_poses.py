@@ -66,7 +66,7 @@ def main() -> int:
     poses = load_poses(poses_path)
     info(f"加载 {len(poses)} 个位姿: {list(poses.keys())}")
 
-    arm = G1Arm(mode="sim", enable_ik=False, visualize=True)
+    arm = G1Arm(mode="sim", enable_ik=True, visualize=True)
     if arm._viz is None:
         warn("MuJoCo 窗口未打开，检查 DISPLAY / mujoco")
         arm.close()
@@ -82,6 +82,10 @@ def main() -> int:
             if p["left_q"] is not None and p["right_q"] is not None:
                 arm._viz.set_hand_q(p["left_q"], p["right_q"])
                 info(f"  手: L={[round(float(x),2) for x in p['left_q']]} R={[round(float(x),2) for x in p['right_q']]}")
+            # TCP 坐标轴
+            fk = arm.fk()
+            if fk:
+                arm._viz.draw_tcp_axes(fk["right"]["xyz"], fk["right"]["T"])
             time.sleep(args.hold)
 
         info("\n=== 回 home ===")
