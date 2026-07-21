@@ -157,7 +157,8 @@ class G1MujocoViz:
     def close(self) -> None:
         if self.viewer is not None:
             try:
-                self.viewer.close()
+                if self.viewer.is_running():
+                    self.viewer.close()
             except Exception:
                 pass
             self.viewer = None
