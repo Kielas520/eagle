@@ -44,7 +44,7 @@ def _create_arm(args, viz, home: list | None):
         return G1Arm(mode=mode, home_q=home, enable_ik=not args.no_ik, viz=viz)
     else:
         from src.robot.core import G1Arm
-        warn("=== REAL MODE：将向 rt/arm_sdk / Dex3 发指令，确认急停可用 ===")
+        warn("=== REAL MODE：将向 rt/lowcmd / Dex3 发指令，确认急停可用 ===")
         return G1Arm(mode="real", network_interface=args.iface, home_q=home,
                      enable_ik=not args.no_ik, viz=None)
 

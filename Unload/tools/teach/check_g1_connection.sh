@@ -8,6 +8,16 @@ source "${ROOT}/env.sh"
 IFACE="${1:-${UNLOAD_NETWORK_INTERFACE:-}}"
 export PYTHONPATH="${ROOT}:${PYTHONPATH:-}"
 
+# 先 ping 机器人
+ROBOT_IP="${ROBOT_IP:-192.168.123.161}"
+echo "[check] ping ${ROBOT_IP}..."
+if ping -c 2 -W 2 "${ROBOT_IP}" > /dev/null 2>&1; then
+  echo "[check] ping OK"
+else
+  echo "[check] FAIL ping ${ROBOT_IP} 不通，检查网线/上电" >&2
+  exit 1
+fi
+
 python3 - <<PY
 import os, sys, time
 sys.path.insert(0, "${ROOT}")
