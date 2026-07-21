@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
 
 from src.robot.core import G1Arm
 from src.robot.core.log import info, warn, set_verbose
+from src.viz.core import G1MujocoViz
 
 
 def load_poses(path: Path) -> dict[str, dict]:
@@ -61,7 +62,14 @@ def main() -> int:
     args = ap.parse_args()
     set_verbose(args.verbose)
 
-    arm = G1Arm(mode="sim", enable_ik=True, visualize=True)
+    viz = G1MujocoViz(show=True)
+    arm = G1Arm(mode="sim", enable_ik=True, viz=viz)
+    # 注册 TCP 轴回调
+    def _draw_cb(q):
+        fk = arm._ik.fk(q)
+        viz.viewer.user_scn.ngeom = 0
+        viz.draw_tcp_axes(fk["right"]["xyz"], fk["right"]["T"])
+    arm.add_on_step(_draw_cb)
     if arm._viz is None:
         warn("MuJoCo 窗口未打开")
         arm.close()
@@ -92,10 +100,7 @@ def main() -> int:
                     warn(f"  {name}: 无 arm_q 也无 tcp_xyz，跳过")
                     continue
                 if p.get("left_q") is not None and p.get("right_q") is not None:
-                    arm._viz.set_hand_q(p["left_q"], p["right_q"])
-                fk = arm.fk()
-                if fk:
-                    arm._viz.draw_tcp_axes(fk["right"]["xyz"], fk["right"]["T"])
+                    viz.set_hand_q(p["left_q"], p["right_q"])
                 time.sleep(args.hold)
 
             info("\n=== 回 home ===")
@@ -105,13 +110,7 @@ def main() -> int:
         else:
             info("默认 home 姿态，观察 TCP 坐标轴（Ctrl+C 退出）")
             arm.go_home(duration_s=1.5)
-            fk = arm.fk()
-            if fk:
-                arm._viz.draw_tcp_axes(fk["right"]["xyz"], fk["right"]["T"])
-                left_fk = fk["left"]
-                arm._viz.draw_tcp_axes(left_fk["xyz"], left_fk["T"])
-            # 一直停住直到窗口关闭
-            while arm._viz.is_open:
+            while viz.is_open:
                 time.sleep(0.1)
         return 0
     finally:

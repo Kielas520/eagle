@@ -11,8 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import log
-from .joints import G1D_ARM_DOF
+from src.robot.core.joints import G1D_ARM_DOF
 
 # 与 G1D_JointArmIndex 顺序一致（14DoF）
 ARM_JOINT_NAMES = [
@@ -83,12 +82,12 @@ class G1MujocoViz:
                 # 稍等窗口起来
                 time.sleep(0.3)
                 self.viewer.sync()
-                log.info(f"[mujoco] 可视化窗口已开  model={xml_path.name}")
+                print(f"[mujoco] 可视化窗口已开  model={xml_path.name}")
             except Exception as e:
-                log.warn(f"[mujoco] 无法打开 viewer（无 DISPLAY？）: {e}")
+                print(f"[mujoco] 无法打开 viewer（无 DISPLAY？）: {e}")
                 self.viewer = None
         else:
-            log.info("[mujoco] 仅加载模型（无窗口）")
+            print("[mujoco] 仅加载模型（无窗口）")
 
     def _pin_floating_base(self) -> None:
         """freejoint: pos(3) + quat(4)。保持站立，零速度。"""
@@ -201,4 +200,4 @@ class G1MujocoViz:
             except Exception:
                 pass
             self.viewer = None
-            log.info("[mujoco] 窗口已关")
+            print("[mujoco] 窗口已关")

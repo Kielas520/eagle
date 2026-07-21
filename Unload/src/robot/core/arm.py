@@ -55,7 +55,7 @@ class G1Arm(ArmController):
         workspace_box: dict | None = None,
         home_q: list | None = None,
         enable_ik: bool = True,
-        visualize: bool = False,
+        viz=None,
         mujoco_xml: str | None = None,
     ):
         self.mode = mode
@@ -67,7 +67,8 @@ class G1Arm(ArmController):
         self._tau = np.zeros(G1D_ARM_DOF)
         self._ik = None
         self._real = None
-        self._viz = None
+        self._viz = viz
+        self._on_step_callbacks = []
         self._stop = False
 
         if enable_ik and mode in ("dry_run", "sim", "real"):
@@ -78,13 +79,11 @@ class G1Arm(ArmController):
             except Exception as e:
                 log.warn(f"[arm] IK 不可用（movep 将失败）: {e}")
 
-        if visualize and mode in ("dry_run", "sim"):
+        if self._viz is not None:
             try:
-                from .viz import G1MujocoViz
-                self._viz = G1MujocoViz(xml_path=mujoco_xml, show=True)
                 self._viz.set_arm_q(self._q)
             except Exception as e:
-                log.warn(f"[arm] MuJoCo 可视化未启用: {e}")
+                log.warn(f"[arm] viz.set_arm_q 失败: {e}")
 
         if mode == "real":
             self._init_real(network_interface)
@@ -102,6 +101,10 @@ class G1Arm(ArmController):
         if self._ik is None:
             return None
         return self._ik.fk(self.get_q())
+
+    def add_on_step(self, callback):
+        """注册回调: callback(q14) 在每个插值步调用。"""
+        self._on_step_callbacks.append(callback)
 
     def load_home(self, path: str | Path) -> np.ndarray:
         data = json.loads(Path(path).read_text())
@@ -165,10 +168,8 @@ class G1Arm(ArmController):
             self._tau = tau
             if self._viz is not None:
                 self._viz.set_arm_q(q)
-                if self._ik is not None:
-                    self._viz.viewer.user_scn.ngeom = 0  # 清上一帧
-                    fk = self._ik.fk(q)
-                    self._viz.draw_tcp_axes(fk["right"]["xyz"], fk["right"]["T"])
+            for cb in self._on_step_callbacks:
+                cb(q)
             if self.mode == "real":
                 self._real.set_target(q, tau)
             if dur > 0:
@@ -295,7 +296,10 @@ class G1Arm(ArmController):
     def close(self) -> None:
         self._stop = True
         if self._viz is not None:
-            self._viz.close()
+            try:
+                self._viz.close()
+            except Exception:
+                pass
             self._viz = None
         if self._real is not None:
             self._real.close()

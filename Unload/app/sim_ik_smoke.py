@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 
 from src.robot.core.log import error, info, set_verbose, warn
 from src.robot.core import G1Arm
+from src.viz.core import G1MujocoViz
 
 
 def main() -> int:
@@ -35,12 +36,13 @@ def main() -> int:
     set_verbose(args.verbose)
 
     mode = "dry_run" if args.dry_run else "sim"
-    viz = bool(args.viz) and not args.no_viz
-    arm = G1Arm(mode=mode, enable_ik=True, visualize=viz)
+    want_viz = bool(args.viz) and not args.no_viz
+    viz = G1MujocoViz(show=True) if want_viz else None
+    arm = G1Arm(mode=mode, enable_ik=True, viz=viz)
     if arm._ik is None:
         error("Pinocchio IK 未加载。请: conda activate lerobot && source env.sh")
         return 1
-    if viz and arm._viz is None:
+    if want_viz and viz is None:
         warn("请求了 --viz 但窗口未打开（检查 DISPLAY / mujoco）")
 
     fk0 = arm.fk()

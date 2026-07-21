@@ -25,6 +25,7 @@ if str(ROOT) not in sys.path:
 
 from src.robot.interface import ArmController, HandController
 from src.robot.core.log import info, set_verbose, warn
+from src.viz.core import G1MujocoViz
 
 
 def _mode(args) -> str:
@@ -35,29 +36,17 @@ def _mode(args) -> str:
     return "dry_run"
 
 
-def _create_arm(args, viz: bool, home: list | None):
+def _create_arm(args, viz, home: list | None):
     """组装：选择 ArmController 实现。"""
     mode = _mode(args)
     if mode in ("sim", "dry_run"):
         from src.robot.core import G1Arm
-
-        return G1Arm(
-            mode=mode,
-            home_q=home,
-            enable_ik=not args.no_ik,
-            visualize=viz,
-        )
+        return G1Arm(mode=mode, home_q=home, enable_ik=not args.no_ik, viz=viz)
     else:
         from src.robot.core import G1Arm
-
         warn("=== REAL MODE：将向 rt/arm_sdk / Dex3 发指令，确认急停可用 ===")
-        return G1Arm(
-            mode="real",
-            network_interface=args.iface,
-            home_q=home,
-            enable_ik=not args.no_ik,
-            visualize=False,
-        )
+        return G1Arm(mode="real", network_interface=args.iface, home_q=home,
+                     enable_ik=not args.no_ik, viz=None)
 
 
 def _create_hand(args):
@@ -170,7 +159,8 @@ def main() -> int:
         elif "poses" in poses and "home" in poses["poses"]:
             home = poses["poses"]["home"]["arm_q"]
 
-    viz = bool(args.viz) and mode != "real"
+    want_viz = bool(args.viz) and mode != "real"
+    viz = G1MujocoViz(show=True) if want_viz else None
     arm = _create_arm(args, viz, home)
     hand = None if args.no_hand else _create_hand(args)
 

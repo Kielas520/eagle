@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
 
 from src.robot.core import G1Arm
 from src.robot.core.log import info
+from src.viz.core import G1MujocoViz
 
 STEP = 0.02
 
@@ -74,7 +75,8 @@ def _mk_panel(target: np.ndarray) -> np.ndarray:
 
 def main() -> int:
     info("=== IK 交互仿真 (cv2 面板) ===")
-    arm = G1Arm(mode="sim", enable_ik=True, visualize=True)
+    viz = G1MujocoViz(show=True)
+    arm = G1Arm(mode="sim", enable_ik=True, viz=viz)
     if arm._ik is None:
         info("[ERROR] Pinocchio IK 未加载")
         return 1
@@ -86,8 +88,8 @@ def main() -> int:
     info(f"初始: xyz={np.round(target, 3).tolist()}")
 
     try:
-        while arm._viz is not None and arm._viz.viewer is not None:
-            if not arm._viz.viewer.is_running():
+        while viz is not None and viz.viewer is not None:
+            if not viz.viewer.is_running():
                 break
 
             # cv2 按键
@@ -118,7 +120,7 @@ def main() -> int:
                     if not ok:
                         target = fk_now["right"]["xyz"].copy()
 
-            _draw_target(arm._viz, target)
+            _draw_target(viz, target)
 
             # 刷新面板
             panel = _mk_panel(target)
