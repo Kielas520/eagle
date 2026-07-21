@@ -70,8 +70,11 @@ def run_smoke(
     duration_s: float = 0.0,
     hold_s: float = 0.0,
     viz: bool = False,
+    action_names: list | None = None,
+    action_tcpposes: dict | None = None,
 ):
     """执行 smoke 流程（纯逻辑，不依赖 CLI）。"""
+    import time
     home = home_q
     raise_right = raise_q
     if poses_json:
@@ -122,14 +125,40 @@ def run_smoke(
     else:
         info("=== 5) skip movep（无 IK）===")
 
-    info("=== 6) go_home ===")
+    # ── 自定义动作序列 ──
+    if action_names and poses_json:
+        poses = json.loads(Path(poses_json).read_text())
+        pose_dict = poses.get("poses", poses)  # 兼容嵌套和平铺
+        for i, name in enumerate(action_names):
+            info(f"=== 6+{i}) action: {name} ===")
+            # 优先 TCP（带朝向），其次 arm_q
+            tcp = action_tcpposes.get(name, {}) if action_tcpposes else {}
+            tcp_xyz = tcp.get("tcp_xyz")
+            tcp_quat = tcp.get("tcp_right_quat_xyzw")
+            arm_q = None
+            entry = pose_dict.get(name, {})
+            if isinstance(entry, dict):
+                arm_q = entry.get("arm_q")
+            elif isinstance(entry, list):
+                arm_q = entry
+
+            if tcp_xyz and hasattr(arm, "_ik") and arm._ik is not None:
+                info(f"  tcp→movep xyz={[round(x,3) for x in tcp_xyz]}")
+                arm.movep(right_xyz=tcp_xyz, right_quat_xyzw=tcp_quat, duration_s=dur)
+            elif arm_q:
+                info(f"  arm_q→movej")
+                arm.movej(arm_q, duration_s=dur)
+            else:
+                warn(f"  {name}: 无 arm_q 也无 tcp_xyz，跳过")
+            time.sleep(hold_s)
+
+    info(f"=== {6+len(action_names) if action_names else 6}) go_home ===")
     arm.go_home(duration_s=dur, home_q=home)
     if hand is not None:
         hand.open()
     info("=== DONE ===")
 
     if viz and hold_s > 0:
-        import time
         info(f"[mujoco] 停留 {hold_s:.0f}s…")
         time.sleep(hold_s)
 
@@ -144,6 +173,8 @@ def main() -> int:
     ap.add_argument("--poses", default=str(ROOT / "tools" / "teach" / "unload_poses.json"))
     ap.add_argument("--no-hand", action="store_true", help="只测臂")
     ap.add_argument("--no-ik", action="store_true", help="跳过 Pinocchio（仅 movej）")
+    ap.add_argument("--action", default=None, help="依次经过的位姿名，逗号分隔（如 home,table）")
+    ap.add_argument("--tcp", action="store_true", help="位姿文件是 TCP 格式（unload_tcps.json）")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
     set_verbose(args.verbose)
@@ -172,6 +203,15 @@ def main() -> int:
     else:
         dur = 0.0  # dry-run 无 viz：不做插值
 
+    # 解析 action 列表
+    action_names = None
+    action_tcpposes = {}
+    if args.action:
+        action_names = [n.strip() for n in args.action.split(",")]
+        if args.tcp:
+            from tools.teach.read_tcp import load_poses as _load_tcp
+            action_tcpposes = _load_tcp(poses_path) if poses_path.is_file() else {}
+
     try:
         run_smoke(
             arm,
@@ -181,6 +221,8 @@ def main() -> int:
             duration_s=dur,
             hold_s=float(args.hold),
             viz=viz,
+            action_names=action_names,
+            action_tcpposes=action_tcpposes,
         )
         return 0
     finally:
