@@ -87,8 +87,15 @@ def run_smoke(
     raise_right = raise_q
     if poses_json:
         poses = json.loads(Path(poses_json).read_text())
+        # 兼容两种格式
         home = home or poses.get("home_q")
+        if not home and "poses" in poses and "home" in poses["poses"]:
+            home = poses["poses"]["home"]["arm_q"]
         raise_right = raise_right or poses.get("raise_right_q")
+        if not raise_right and "poses" in poses and "raise_right" in poses["poses"]:
+            raise_right = poses["poses"]["raise_right"]["arm_q"]
+        if not raise_right:
+            raise_right = home  # fallback
 
     dur = duration_s if duration_s > 0 else 1.5
 
@@ -128,6 +135,8 @@ def run_smoke(
 
     info("=== 6) go_home ===")
     arm.go_home(duration_s=dur, home_q=home)
+    if hand is not None:
+        hand.open()
     info("=== DONE ===")
 
     if viz and hold_s > 0:
@@ -143,7 +152,7 @@ def main() -> int:
     ap.add_argument("--viz", action="store_true", help="MuJoCo 窗口看姿态（建议与 --sim 同开）")
     ap.add_argument("--hold", type=float, default=1.5, help="结束后可视化停留秒数")
     ap.add_argument("--iface", default=None, help="DDS 网卡，或环境变量 UNLOAD_NETWORK_INTERFACE")
-    ap.add_argument("--poses", default=str(ROOT / "tools" / "teach" / "poses_home.json"))
+    ap.add_argument("--poses", default=str(ROOT / "tools" / "teach" / "unload_poses.json"))
     ap.add_argument("--no-hand", action="store_true", help="只测臂")
     ap.add_argument("--no-ik", action="store_true", help="跳过 Pinocchio（仅 movej）")
     ap.add_argument("--verbose", action="store_true")
@@ -155,7 +164,11 @@ def main() -> int:
     poses_path = Path(args.poses)
     if poses_path.is_file():
         poses = json.loads(poses_path.read_text())
-        home = poses.get("home_q")
+        # 兼容 unload_poses.json（嵌套格式）和 poses_home.json（平铺格式）
+        if "home_q" in poses:
+            home = poses["home_q"]
+        elif "poses" in poses and "home" in poses["poses"]:
+            home = poses["poses"]["home"]["arm_q"]
 
     viz = bool(args.viz) and mode != "real"
     arm = _create_arm(args, viz, home)

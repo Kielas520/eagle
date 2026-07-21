@@ -11,7 +11,7 @@ export PYTHONPATH="${ROOT}:${PYTHONPATH:-}"
 python3 - <<PY
 import os, sys, time
 sys.path.insert(0, "${ROOT}")
-from lib.dds_init import init_dds
+from src.robot.core.dds import init_dds
 
 iface = os.environ.get("UNLOAD_NETWORK_INTERFACE") or ("${IFACE}" or None)
 print(f"[check] iface={iface!r}")

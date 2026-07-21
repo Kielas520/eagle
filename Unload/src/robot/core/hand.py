@@ -14,9 +14,9 @@ from . import log
 Dex3_Num_Motors = 7
 Mode = Literal["dry_run", "sim", "real"]
 
-# 保守示教：全零张开；抓取为轻度弯曲（现场请标定后写入 JSON）
-DEFAULT_OPEN_Q = np.zeros(Dex3_Num_Motors)
-DEFAULT_GRASP_Q = np.array([0.0, 0.6, 0.9, 0.7, 0.9, 0.7, 0.9], dtype=float)
+# 开手/抓取默认值（G1D 真机录得，现场用 read_joints 覆盖）
+DEFAULT_OPEN_Q = np.array([-0.083, -1.024, -1.603, 1.537, 1.714, 1.423, 1.736], dtype=float)
+DEFAULT_GRASP_Q = np.array([-0.083, -0.218, -0.674, -0.041, 0.569, 0.005, -0.039], dtype=float)
 
 
 class Dex3_1_Left_JointIndex(IntEnum):
@@ -186,4 +186,18 @@ class _RealDex3:
         self.right_pub.Write(self.right_msg)
 
     def close(self):
+        # 释放手部电机：mode=0 关断，kp/kd=0 松力
+        try:
+            for jid in Dex3_1_Left_JointIndex:
+                self.left_msg.motor_cmd[jid].mode = 0
+                self.left_msg.motor_cmd[jid].kp = 0.0
+                self.left_msg.motor_cmd[jid].kd = 0.0
+            for jid in Dex3_1_Right_JointIndex:
+                self.right_msg.motor_cmd[jid].mode = 0
+                self.right_msg.motor_cmd[jid].kp = 0.0
+                self.right_msg.motor_cmd[jid].kd = 0.0
+            self.left_pub.Write(self.left_msg)
+            self.right_pub.Write(self.right_msg)
+        except Exception:
+            pass
         self._running = False
