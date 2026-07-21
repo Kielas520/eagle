@@ -27,6 +27,13 @@ if str(ROOT) not in sys.path:
 from src.robot.core.dds import init_dds
 from src.robot.core.joints import DEFAULT_HOME_Q, G1D_ARM_DOF, G1D_JointArmIndex, G1D_NUM_MOTORS
 
+
+def _mat_to_quat(R):
+    """3x3 旋转矩阵 → xyzw 四元数。"""
+    import pinocchio as pin
+    q = pin.Quaternion(R)
+    return (q.x, q.y, q.z, q.w)
+
 DEFAULT_TCPS = ROOT / "tools" / "teach" / "unload_tcps.json"
 
 
@@ -75,8 +82,12 @@ class TCPReader:
             fk = self._ik.fk(self._arm_q)
             if "left" in fk:
                 out["tcp_left_xyz"] = [round(float(x), 6) for x in fk["left"]["xyz"]]
+                q = _mat_to_quat(fk["left"]["T"][:3, :3])
+                out["tcp_left_quat_xyzw"] = [round(float(x), 6) for x in q]
             if "right" in fk:
                 out["tcp_right_xyz"] = [round(float(x), 6) for x in fk["right"]["xyz"]]
+                q = _mat_to_quat(fk["right"]["T"][:3, :3])
+                out["tcp_right_quat_xyzw"] = [round(float(x), 6) for x in q]
         return out
 
 
@@ -103,8 +114,12 @@ def save_tcp(path: Path, name: str, snap: dict, note: str = "") -> None:
     entry = {"timestamp": snap["timestamp"]}
     if "tcp_left_xyz" in snap:
         entry["tcp_left_xyz"] = snap["tcp_left_xyz"]
+    if "tcp_left_quat_xyzw" in snap:
+        entry["tcp_left_quat_xyzw"] = snap["tcp_left_quat_xyzw"]
     if "tcp_right_xyz" in snap:
         entry["tcp_right_xyz"] = snap["tcp_right_xyz"]
+    if "tcp_right_quat_xyzw" in snap:
+        entry["tcp_right_quat_xyzw"] = snap["tcp_right_quat_xyzw"]
     if note:
         entry["note"] = note
     data["poses"][name] = entry

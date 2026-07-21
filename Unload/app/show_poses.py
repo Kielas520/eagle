@@ -43,6 +43,7 @@ def load_poses(path: Path) -> dict[str, dict]:
             has_tcp = "tcp_right_xyz" in entry
             out[name] = {
                 "tcp_xyz": entry.get("tcp_right_xyz") if has_tcp else None,
+                "tcp_right_quat_xyzw": entry.get("tcp_right_quat_xyzw"),
                 "arm_q": entry.get("arm_q"),
                 "left_q": entry.get("dex3_left_q") if "dex3_left_q" in entry else None,
                 "right_q": entry.get("dex3_right_q") if "dex3_right_q" in entry else None,
@@ -78,9 +79,11 @@ def main() -> int:
             for name, p in poses.items():
                 info(f"\n=== 展示: {name} ===")
                 tcp = p.get("tcp_xyz")
+                quat = p.get("tcp_right_quat_xyzw")
                 if tcp and arm._ik is not None:
-                    info(f"  tcp_xyz: {tcp}  → movep IK")
-                    arm.movep(right_xyz=tcp, duration_s=2.0)
+                    info(f"  tcp_xyz: {tcp}  → 先回 home 再 movep IK")
+                    arm.go_home(duration_s=1.0)
+                    arm.movep(right_xyz=tcp, right_quat_xyzw=quat, duration_s=2.0)
                 elif p.get("arm_q"):
                     q = p["arm_q"]
                     info(f"  arm_q: {[round(float(x), 3) for x in q]}")

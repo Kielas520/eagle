@@ -164,7 +164,7 @@ class G1ArmIK(IKSolver):
                 self.reduced_robot.model.upperPositionLimit,
             )
         )
-        self.opti.minimize(50 * t_cost + 0.5 * r_cost + 0.02 * reg + 0.1 * smooth)
+        self.opti.minimize(50 * t_cost + 5.0 * r_cost + 0.02 * reg + 0.1 * smooth)
         self.opti.solver(
             "ipopt",
             {
@@ -225,8 +225,8 @@ class G1ArmIK(IKSolver):
         left_T: np.ndarray | None = None,
         right_T: np.ndarray | None = None,
         q_init: np.ndarray | None = None,
-        pos_tol_m: float = 0.02,
-        rot_tol_rad: float = 0.25,
+        pos_tol_m: float = 0.05,
+        rot_tol_rad: float = 0.40,
     ) -> tuple[bool, np.ndarray, np.ndarray, dict]:
         """求解 IK。实现 IKSolver Protocol。
 
