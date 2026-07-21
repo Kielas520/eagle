@@ -96,11 +96,11 @@ def save_tcp(path: Path, name: str, snap: dict, note: str = "") -> None:
     else:
         data = {
             "schema": "unload_g1d_tcps_v1",
-            "note": "G1D TCP 位姿记录。arm_q=14 (L7+R7), tcp_*_xyz=右手系基座坐标(m)。由 read_tcp.py 写入。",
+            "note": "G1D TCP 位姿记录。tcp_*_xyz=基座系坐标(m)。由 read_tcp.py 写入。",
             "poses": {},
         }
     data.setdefault("poses", {})
-    entry = {"timestamp": snap["timestamp"], "arm_q": snap["arm_q"]}
+    entry = {"timestamp": snap["timestamp"]}
     if "tcp_left_xyz" in snap:
         entry["tcp_left_xyz"] = snap["tcp_left_xyz"]
     if "tcp_right_xyz" in snap:
