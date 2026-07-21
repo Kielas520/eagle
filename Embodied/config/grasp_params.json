@@ -78,7 +78,7 @@
     "_comment_movep_reach_eps_m": "每段 MoveP 后读 TCP，与目标最大轴误差超过该值(米)则视为未到位：不闭爪、右臂回 home、跳过抓下一个",
     "grasp_best_effort_remain_m": 0.05,
     "_comment_best_effort": "抓取段硬不可达但剩余≤该值(米)时尽力闭爪（≈剩5cm），0=关闭",
-    "movep_quat_eps_deg": 12.0,
+    "movep_quat_eps_deg": 7.0,
     "_comment_movep_quat_eps_deg": "rotate yaw 后姿态角误差上限(度)；超限视为转爪未完",
     "use_box_yaw": false,
     "_comment_use_box_yaw": "true=Locate：Y移到(当前X∩长边直线)交点→转爪→沿长边朝向逼近抓短边；false=固定quat+原Y/X",
