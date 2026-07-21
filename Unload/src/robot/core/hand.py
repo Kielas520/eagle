@@ -93,17 +93,30 @@ class Dex3Hand(HandController):
     def release(self) -> None:
         self.open()
 
-    def _apply(self, q, label: str) -> None:
+    def _apply(self, q, label: str, duration_s: float = 0.4) -> None:
         q = np.asarray(q, dtype=float)
-        left, right = self._left_q.copy(), self._right_q.copy()
+        left_now, right_now = self._left_q.copy(), self._right_q.copy()
+        left_tgt, right_tgt = left_now.copy(), right_now.copy()
         if self.hand in ("both", "left"):
-            left = q
+            left_tgt = q
         if self.hand in ("both", "right"):
-            right = q
+            right_tgt = q
         log.info(f"[cmd] {label} opening≈{float(np.mean(q)):.2f}")
-        self.set_q(left, right)
-        if self.mode != "dry_run":
-            time.sleep(0.4)
+
+        if self.mode in ("dry_run", "sim"):
+            self._left_q, self._right_q = left_tgt, right_tgt
+            return
+
+        # 插值：避免手指一步到位太快
+        dt = 0.02
+        steps = max(1, int(duration_s / dt))
+        for i in range(1, steps + 1):
+            a = i / steps
+            li = (1 - a) * left_now + a * left_tgt
+            ri = (1 - a) * right_now + a * right_tgt
+            self.set_q(li, ri)
+            time.sleep(dt)
+        self._left_q, self._right_q = left_tgt, right_tgt
 
     def close(self) -> None:
         if self._real is not None:
