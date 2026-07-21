@@ -24,17 +24,28 @@ from src.robot.core import G1Arm
 from src.robot.core.log import info, warn, set_verbose
 
 
-def load_poses(path: Path) -> dict[str, list]:
-    """兼容两种 JSON 格式：poses_home.json（顶层 home_q）和 unload_poses.json（嵌套 poses）。"""
+def load_poses(path: Path) -> dict[str, dict]:
+    """返回 {name: {"arm_q": [...], "left_q": [...]|None, "right_q": [...]|None}}"""
     data = json.loads(path.read_text())
 
-    # 格式 1: poses_home.json — {"home_q": [...], "raise_right_q": [...]}
+    # 格式 1: poses_home.json
     if "home_q" in data and isinstance(data["home_q"], list):
-        return {"home": data["home_q"], "raise_right": data.get("raise_right_q", data["home_q"])}
+        return {
+            "home": {"arm_q": data["home_q"], "left_q": None, "right_q": None},
+            "raise_right": {"arm_q": data.get("raise_right_q", data["home_q"]),
+                            "left_q": None, "right_q": None},
+        }
 
-    # 格式 2: unload_poses.json — {"poses": {"home": {"arm_q": [...]}, ...}}
+    # 格式 2: unload_poses.json
     if "poses" in data:
-        return {name: entry["arm_q"] for name, entry in data["poses"].items()}
+        return {
+            name: {
+                "arm_q": entry["arm_q"],
+                "left_q": entry.get("dex3_left_q"),
+                "right_q": entry.get("dex3_right_q"),
+            }
+            for name, entry in data["poses"].items()
+        }
 
     raise ValueError(f"无法识别 JSON 格式: {path}")
 
@@ -62,10 +73,15 @@ def main() -> int:
         return 1
 
     try:
-        for name, q in poses.items():
+        for name, p in poses.items():
+            q = p["arm_q"]
             info(f"\n=== 展示: {name} ===")
             info(f"  arm_q: {[round(float(x), 3) for x in q]}")
             arm.movej(q, duration_s=1.5)
+            # 手部动作
+            if p["left_q"] is not None and p["right_q"] is not None:
+                arm._viz.set_hand_q(p["left_q"], p["right_q"])
+                info(f"  手: L={[round(float(x),2) for x in p['left_q']]} R={[round(float(x),2) for x in p['right_q']]}")
             time.sleep(args.hold)
 
         info("\n=== 回 home ===")
