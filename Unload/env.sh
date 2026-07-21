@@ -15,9 +15,9 @@ fi
 
 export PATH="${HOME}/.local/bin:${CYCLONEDDS_HOME}/bin:${PATH}"
 
-# unitree_sdk2_python：项目自带（tools/sdk/），外部 fallback
-if [[ -d "${UNLOAD_ROOT}/tools/sdk/unitree_sdk2py" ]]; then
-    export UNITREE_SDK2_PY="${UNLOAD_ROOT}/tools/sdk"
+# unitree_sdk2_python：项目自带（src/robot/lib/），外部 fallback
+if [[ -d "${UNLOAD_ROOT}/src/robot/lib/unitree_sdk2py" ]]; then
+    export UNITREE_SDK2_PY="${UNLOAD_ROOT}/src/robot/lib"
 elif [[ -d "${DATA_COLLECTION_ROOT}/third_party/unitree_sdk2_python" ]]; then
     export UNITREE_SDK2_PY="${DATA_COLLECTION_ROOT}/third_party/unitree_sdk2_python"
 fi
