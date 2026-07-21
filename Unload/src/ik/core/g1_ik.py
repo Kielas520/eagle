@@ -47,7 +47,7 @@ class G1ArmIK(IKSolver):
         urdf_path: str | Path | None = None,
         model_dir: str | Path | None = None,
         cache_dir: str | Path | None = None,
-        ee_offset_m: float = 0.20,
+        ee_offset_m: float = 0.10,
     ):
         import casadi
         import pinocchio as pin
@@ -102,7 +102,7 @@ class G1ArmIK(IKSolver):
             self.reduced_robot.model.addFrame(
                 pin.Frame(
                     "L_ee",
-                    self.reduced_robot.model.getJointId("left_wrist_roll_joint"),
+                    self.reduced_robot.model.getJointId("left_wrist_yaw_joint"),
                     pin.SE3(np.eye(3), np.array([ee_offset_m, 0.0, 0.0])),
                     pin.FrameType.OP_FRAME,
                 )
@@ -110,7 +110,7 @@ class G1ArmIK(IKSolver):
             self.reduced_robot.model.addFrame(
                 pin.Frame(
                     "R_ee",
-                    self.reduced_robot.model.getJointId("right_wrist_roll_joint"),
+                    self.reduced_robot.model.getJointId("right_wrist_yaw_joint"),
                     pin.SE3(np.eye(3), np.array([ee_offset_m, 0.0, 0.0])),
                     pin.FrameType.OP_FRAME,
                 )

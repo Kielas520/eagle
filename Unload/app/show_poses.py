@@ -52,47 +52,54 @@ def load_poses(path: Path) -> dict[str, dict]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="可视化示教点位（sim + MuJoCo）")
-    ap.add_argument("--poses", required=True, help="JSON 位姿文件路径")
-    ap.add_argument("--hold", type=float, default=2.0, help="每点停留秒数")
+    ap.add_argument("--poses", default=None, help="JSON 位姿文件路径（不给则显示默认 home）")
+    ap.add_argument("--hold", type=float, default=3.0, help="每点停留秒数")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
     set_verbose(args.verbose)
 
-    poses_path = Path(args.poses)
-    if not poses_path.is_file():
-        warn(f"文件不存在: {poses_path}")
-        return 1
-
-    poses = load_poses(poses_path)
-    info(f"加载 {len(poses)} 个位姿: {list(poses.keys())}")
-
     arm = G1Arm(mode="sim", enable_ik=True, visualize=True)
     if arm._viz is None:
-        warn("MuJoCo 窗口未打开，检查 DISPLAY / mujoco")
+        warn("MuJoCo 窗口未打开")
         arm.close()
         return 1
 
     try:
-        for name, p in poses.items():
-            q = p["arm_q"]
-            info(f"\n=== 展示: {name} ===")
-            info(f"  arm_q: {[round(float(x), 3) for x in q]}")
-            arm.movej(q, duration_s=1.5)
-            # 手部动作
-            if p["left_q"] is not None and p["right_q"] is not None:
-                arm._viz.set_hand_q(p["left_q"], p["right_q"])
-                info(f"  手: L={[round(float(x),2) for x in p['left_q']]} R={[round(float(x),2) for x in p['right_q']]}")
-            # TCP 坐标轴
+        if args.poses:
+            poses_path = Path(args.poses)
+            if not poses_path.is_file():
+                warn(f"文件不存在: {poses_path}")
+                return 1
+            poses = load_poses(poses_path)
+            info(f"加载 {len(poses)} 个位姿: {list(poses.keys())}")
+
+            for name, p in poses.items():
+                q = p["arm_q"]
+                info(f"\n=== 展示: {name} ===")
+                info(f"  arm_q: {[round(float(x), 3) for x in q]}")
+                arm.movej(q, duration_s=1.5)
+                if p["left_q"] is not None and p["right_q"] is not None:
+                    arm._viz.set_hand_q(p["left_q"], p["right_q"])
+                fk = arm.fk()
+                if fk:
+                    arm._viz.draw_tcp_axes(fk["right"]["xyz"], fk["right"]["T"])
+                time.sleep(args.hold)
+
+            info("\n=== 回 home ===")
+            arm.go_home(duration_s=1.5)
+            time.sleep(args.hold)
+            info("=== DONE ===")
+        else:
+            info("默认 home 姿态，观察 TCP 坐标轴（Ctrl+C 退出）")
+            arm.go_home(duration_s=1.5)
             fk = arm.fk()
             if fk:
                 arm._viz.draw_tcp_axes(fk["right"]["xyz"], fk["right"]["T"])
-            time.sleep(args.hold)
-
-        info("\n=== 回 home ===")
-        arm.go_home(duration_s=1.5)
-        time.sleep(args.hold)
-
-        info("=== DONE ===")
+                left_fk = fk["left"]
+                arm._viz.draw_tcp_axes(left_fk["xyz"], left_fk["T"])
+            # 一直停住直到窗口关闭
+            while arm._viz.is_open:
+                time.sleep(0.1)
         return 0
     finally:
         arm.close()

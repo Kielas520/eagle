@@ -151,52 +151,39 @@ class G1MujocoViz:
             self.viewer.sync()
 
     def draw_tcp_axes(self, xyz, T_4x4, length=0.08):
-        """在 TCP 位置画坐标系：白球原点 + 三色棒(红X绿Y蓝Z)。"""
+        """画 TCP 坐标轴：三条细棒(红X绿Y蓝Z)从原点出发，无端点球。"""
         if self.viewer is None or not self.viewer.is_running():
             return
         mujoco = self._mujoco
         scn = self.viewer.user_scn
         idx = scn.ngeom
-        need = idx + 7  # 3 根棒 + 3 个端点球 + 1 个原点球
+        need = idx + 1 + 8 * 3  # 原点 + 三根线各 8 点
         if scn.maxgeom < need:
             scn.maxgeom = need
         origin = np.array([xyz[0], xyz[1], xyz[2] + 0.793], dtype=float)
-        axis_colors = [
-            np.array([1.0, 0.1, 0.1, 1.0], dtype=float),  # X 红
-            np.array([0.1, 1.0, 0.1, 1.0], dtype=float),  # Y 绿
-            np.array([0.1, 0.3, 1.0, 1.0], dtype=float),  # Z 蓝
+        colors = [
+            np.array([1.0, 0.1, 0.1, 1.0], dtype=float),   # X 红
+            np.array([0.1, 1.0, 0.1, 1.0], dtype=float),   # Y 绿
+            np.array([0.1, 0.3, 1.0, 1.0], dtype=float),   # Z 蓝
         ]
-        # 原点大白球
+        # 原点小白点
         mujoco.mjv_initGeom(scn.geoms[idx], mujoco.mjtGeom.mjGEOM_SPHERE,
-                            np.array([0.025]*3, dtype=float), origin,
+                            np.array([0.01]*3, dtype=float), origin,
                             np.eye(3).flatten(),
-                            np.array([1.0, 1.0, 1.0, 1.0], dtype=float))
+                            np.array([1.0, 1.0, 1.0, 0.8], dtype=float))
         idx += 1
+        # 线段：沿 direction 均匀放小点连成线
         for a in range(3):
             direction = T_4x4[:3, a]
             direction /= np.linalg.norm(direction)
-            end = origin + direction * length
-            # 端点小球
-            mujoco.mjv_initGeom(scn.geoms[idx], mujoco.mjtGeom.mjGEOM_SPHERE,
-                                np.array([0.018]*3, dtype=float), end,
-                                np.eye(3).flatten(), axis_colors[a])
-            idx += 1
-            # 连接棒：从 origin 到 end
-            mid = (origin + end) / 2.0
-            half_len = length / 2.0
-            # 构建棒的方向矩阵
-            z_axis = direction
-            # 找一个不平行于 z 的辅助向量
-            x_axis = np.array([1.0, 0.0, 0.0]) if abs(z_axis[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
-            y_axis = np.cross(z_axis, x_axis)
-            y_axis /= np.linalg.norm(y_axis)
-            x_axis = np.cross(y_axis, z_axis)
-            rot = np.column_stack([x_axis, y_axis, z_axis]).flatten()
-            mujoco.mjv_initGeom(scn.geoms[idx], mujoco.mjtGeom.mjGEOM_CAPSULE,
-                                np.array([0.004, 0.004, half_len], dtype=float),
-                                mid, rot, axis_colors[a])
-            idx += 1
-        scn.ngeom = need
+            n_segs = 8
+            for s in range(1, n_segs + 1):
+                p = origin + direction * (length * s / n_segs)
+                mujoco.mjv_initGeom(scn.geoms[idx], mujoco.mjtGeom.mjGEOM_SPHERE,
+                                    np.array([0.004]*3, dtype=float), p,
+                                    np.eye(3).flatten(), colors[a])
+                idx += 1
+        scn.ngeom = idx
         self.viewer.sync()
 
     @property
