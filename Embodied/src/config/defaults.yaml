@@ -2,7 +2,7 @@
 # 环境变量覆盖: EMBODIED_ 前缀，嵌套用 __，如 EMBODIED_CAMERA__SERIAL
 
 camera:
-  serial: "000030413612"
+  serial: "000008613612"
   fps: 30
 
 robot:

@@ -8,7 +8,7 @@ if _K4A_LIB not in os.environ.get("LD_LIBRARY_PATH", ""):
 
 from pyk4a import Config, ColorResolution, DepthMode, FPS, PyK4A, connected_device_count
 
-DEFAULT_SERIAL = "000030413612"
+DEFAULT_SERIAL = "000008613612"
 
 
 def find_device_id(expected_serial: str | None) -> int:

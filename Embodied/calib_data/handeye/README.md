@@ -23,13 +23,13 @@ cd ~/eagle/ros_ws && colcon build --symlink-install \
 
 - 用尺量 ArUco **黑色边框边长**，写入 `ros_ws/src/tron_handeye_pkg/config/tron_handeye.yaml` → `opencv_aruco_pose_node.marker_size`（默认 **0.10 m**）
 - ArUco 固定在 **右臂 TCP**；`tron_tcp_pose_publisher`: `arm: right`, `source: ws`
-- 设置 Kinect 序列号：`export SENSOR_SN=000030413612`（含前导零）
+- 设置 Kinect 序列号：`export SENSOR_SN=000008613612`（含前导零）
 
 ### 2. 终端 1 — Bringup
 
 ```bash
 cd ~/eagle/Embodied
-SENSOR_SN=000030413612 bash tool/tron_handeye_bringup.sh
+SENSOR_SN=000008613612 bash tool/tron_handeye_bringup.sh
 ```
 
 ### 3. 自检（另开终端）

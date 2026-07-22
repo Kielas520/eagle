@@ -87,7 +87,7 @@ KALMAN_COAST_ON_EMPTY = False
 # ── Kinect 相机 ─────────────────────────────────────────────────────────────
 
 # 设备序列号；DEVICE_ID >= 0 时本项忽略
-KINECT_SERIAL = "000030413612"
+KINECT_SERIAL = "000008613612"
 # 设备索引；-1 = 按 KINECT_SERIAL 查找，>=0 = 直接用该索引
 DEVICE_ID = -1
 # 彩色流帧率：5 | 15 | 30

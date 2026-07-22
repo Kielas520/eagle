@@ -2,7 +2,7 @@
 # 可通过同名环境变量覆盖（前缀 HAND_EYE_），例: export HAND_EYE_MARKER_SIZE=0.10
 
 camera:
-  serial: "000030413612"         # Kinect 序列号
+  serial: "000008613612"         # Kinect 序列号
   marker_id: 0                   # ArUco 标记 ID
   marker_size: 0.1             # 标记边长（米）
   dictionary: "DICT_4X4_1000"    # ArUco 字典

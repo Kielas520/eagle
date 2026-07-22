@@ -1121,7 +1121,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--vlm-api-key", default=defaults.get("vlm_api_key", ""))
     p.add_argument("--vlm-timeout", type=float, default=float(defaults.get("vlm_timeout", 120.0)))
     p.add_argument("--infer-scale", type=float, default=float(defaults.get("infer_scale", 0.6)))
-    p.add_argument("--kinect-serial", default=defaults.get("kinect_serial", "000030413612"))
+    p.add_argument("--kinect-serial", default=defaults.get("kinect_serial", "000008613612"))
     p.add_argument("--settle-frames", type=int, default=int(defaults.get("settle_frames", 12)))
     p.add_argument(
         "--stable-frames",

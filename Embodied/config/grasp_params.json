@@ -159,7 +159,7 @@
 
   "vision": {
     "_comment": "视觉；yolo / locate 两节按管线各取其一",
-    "kinect_serial": "000030413612",
+    "kinect_serial": "000008613612",
     "_comment_kinect_serial": "Azure Kinect 序列号；若 ROS 驱动占用 USB，需先停驱动再抓取脚本",
     "settle_frames": 12,
     "_comment_settle_frames": "取流总帧数；目标需在其中连续出现 ≥loop.stable_frames 帧才视为稳定、允许抓取。YOLO 每帧检测，Locate 通常只 VLM 一次后复用框刷深度",

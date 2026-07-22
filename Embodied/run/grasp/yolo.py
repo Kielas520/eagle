@@ -541,7 +541,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--yolo", default=defaults.get("yolo", DEFAULT_YOLO))
     p.add_argument("--class-name", default=defaults.get("class_name", "mouse"))
     p.add_argument("--conf", type=float, default=float(defaults.get("conf", 0.15)))
-    p.add_argument("--kinect-serial", default=defaults.get("kinect_serial", "000030413612"))
+    p.add_argument("--kinect-serial", default=defaults.get("kinect_serial", "000008613612"))
     p.add_argument("--settle-frames", type=int, default=int(defaults.get("settle_frames", 12)))
     p.add_argument(
         "--stable-frames",

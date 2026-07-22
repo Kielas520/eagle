@@ -16,7 +16,9 @@
       "Bash(python3 -c \"import py_compile; py_compile.compile\\('/home/qingyan/eagle/Embodied/lib/grasp/executor.py', doraise=True\\); print\\('lib/executor OK'\\)\")",
       "Bash(python3 -c \"import py_compile; py_compile.compile\\('/home/qingyan/eagle/Embodied/src/grasp/executor.py', doraise=True\\); print\\('src/executor OK'\\)\")",
       "Bash(python3 -c \"import json; json.load\\(open\\('/home/qingyan/eagle/Embodied/config/grasp_params.json'\\)\\); print\\('JSON OK'\\)\")",
-      "Bash(python3 -c \"import py_compile; py_compile.compile\\('/home/qingyan/eagle/Embodied/run/grasp/vlm.py', doraise=True\\); print\\('vlm OK'\\)\")"
+      "Bash(python3 -c \"import py_compile; py_compile.compile\\('/home/qingyan/eagle/Embodied/run/grasp/vlm.py', doraise=True\\); print\\('vlm OK'\\)\")",
+      "Bash(conda activate *)",
+      "Bash(python3 -c ' *)"
     ],
     "additionalDirectories": [
       "/tmp"

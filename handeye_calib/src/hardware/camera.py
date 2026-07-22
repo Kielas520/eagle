@@ -44,7 +44,7 @@ class KinectArucoCamera:
 
     def __init__(
         self,
-        serial: str = "000030413612",
+        serial: str = "000008613612",
         marker_id: int = 0,
         marker_size: float = 0.064,
         dictionary: str = "DICT_4X4_1000",

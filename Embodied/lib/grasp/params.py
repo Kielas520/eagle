@@ -71,7 +71,7 @@ def flat_defaults(cfg: dict[str, Any], pipeline: str) -> dict[str, Any]:
         "accid": str(robot.get("accid", "DACH_TRON2A_130")),
         "timeout": float(robot.get("timeout", 15.0)),
         "home_json": resolve_home_json(cfg, pipeline),
-        "kinect_serial": str(vision.get("kinect_serial", "000030413612")),
+        "kinect_serial": str(vision.get("kinect_serial", "000008613612")),
         "settle_frames": int(vision.get("settle_frames", 12)),
         "vision_roi": dict(vision.get("roi") or {}),
         "time_movej_to_home": float(times.get("movej_to_home", 5.0)),

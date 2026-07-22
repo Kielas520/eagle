@@ -37,7 +37,7 @@ VLM_API_KEY = "95e4061b9f576f0b32238bb94bc06bfa"  # 服务端 LA_API_KEY 非空�
 VLM_TIMEOUT = 120.0
 
 # Kinect 相机序列号（-1 表示不按序列号匹配，直接用 DEVICE_ID）
-KINECT_SERIAL = "000030413612"
+KINECT_SERIAL = "000008613612"
 
 # Kinect 设备索引；-1 表示按 KINECT_SERIAL 自动查找
 DEVICE_ID = -1

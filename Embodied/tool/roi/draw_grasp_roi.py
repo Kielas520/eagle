@@ -82,7 +82,7 @@ def main() -> int:
 
     cfg = load_grasp_params(args.params)
     vision = cfg.get("vision") or {}
-    serial = args.kinect_serial or str(vision.get("kinect_serial", "000030413612"))
+    serial = args.kinect_serial or str(vision.get("kinect_serial", "000008613612"))
     existing = normalize_roi(vision.get("roi"))
 
     print(f"[roi] params={args.params.resolve()}")
