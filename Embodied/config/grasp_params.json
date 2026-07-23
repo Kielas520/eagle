@@ -70,7 +70,7 @@
     "_comment_x_standoff_m": "米。默认管线：>0 时 Y 对齐可更靠后的 X。use_box_yaw：>0=长边外侧预瞄再推入；0=转爪后直接推到目标（不做那段往前拱）",
     "grasp_offset_base_m": [0.0, 0.01, 0.0],
     "_comment_grasp_offset_base_m": "叠到目标 XYZ 的偏置 [dx,dy,dz] 米（base_Link）；一般只改下面的 grasp_z_offset_m 即可",
-    "grasp_z_offset_m": -0.09,
+    "grasp_z_offset_m": -0.02,
     "_comment_grasp_z_offset_m": "抓取高度补偿(米)，加在 base Z 上。+Z 向上：往下抓更深用负数，如 -0.03≈再往下 3cm；抓太深改小绝对值或改正",
     "right_z_min_m": -0.4130,
     "_comment_right_z_min_m": "右臂 TCP 在 base_Link 下的 Z 下限(米)；偏置后 Z 低于此值则跳过该目标、不做任何动作。null=不检查",

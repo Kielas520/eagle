@@ -36,7 +36,10 @@ class CameraIntrinsics:
         self.cx: float = float(color[0, 2])
         self.cy: float = float(color[1, 2])
         self.K: np.ndarray = color.astype(np.float64)
-        self.D: np.ndarray = np.zeros(5, dtype=np.float64)
+        # 从固件读取真实畸变系数（rational_polynomial: k1-k6, p1, p2）
+        # 对标 tron2 azure_kinect_ros_driver → /rgb/camera_info.d
+        d = calib.get_distortion_coefficients(CalibrationType.COLOR)
+        self.D: np.ndarray = d.astype(np.float64)
 
 
 class KinectArucoCamera:
@@ -66,7 +69,8 @@ class KinectArucoCamera:
     # ── CameraProtocol ──────────────────────────────────────────────
 
     def connect(self) -> None:
-        self._k4a = open_kinect(serial=self.serial, depth=False, fps=30)
+        # 1536P 对标 tron2 azure_kinect_ros_driver 标定分辨率
+        self._k4a = open_kinect(serial=self.serial, depth=False, fps=5, resolution="1536P")
         self._intrinsics = CameraIntrinsics(self._k4a)
 
         dict_id = DICT_MAP.get(self._dict_name, cv2.aruco.DICT_4X4_1000)

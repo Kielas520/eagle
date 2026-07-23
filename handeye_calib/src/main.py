@@ -97,7 +97,13 @@ def main() -> int:
     try:
         camera.connect()
         camera.enable_window("ArUco Calibration")
-        logger.info("相机已连接")
+        # 打印内参以便与 tron2 跨端对比
+        K = camera._intrinsics
+        logger.info(
+            f"相机已连接 | fx={K.fx:.2f} fy={K.fy:.2f} cx={K.cx:.2f} cy={K.cy:.2f} "
+            f"D=[{K.D[0]:.6f}, {K.D[1]:.6f}, {K.D[2]:.6f}, {K.D[3]:.6f}, "
+            f"{K.D[4]:.6f}, {K.D[5]:.6f}, {K.D[6]:.6f}, {K.D[7]:.6f}]"
+        )
     except Exception as e:
         logger.error(f"相机连接失败: {e}")
         return 1
